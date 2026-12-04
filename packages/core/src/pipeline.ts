@@ -1,0 +1,347 @@
+import { findServiceContainers } from "./adopt.ts";
+import { run } from "./proc.ts";
+import type { ComposeTarget, Engine } from "./types.ts";
+
+export type DeployStatus =
+  | "queued"
+  | "fetching"
+  | "building"
+  | "starting"
+  | "health_check"
+  | "live"
+  | "failed"
+  | "rolled_back";
+
+export interface GitProvider {
+  pull(dir: string): Promise<{ before: string; after: string }>;
+}
+
+export class GitCli implements GitProvider {
+  async pull(dir: string) {
+    const head = async () => (await run("git", ["-C", dir, "rev-parse", "HEAD"])).stdout.trim();
+    const before = await head();
+    const r = await run("git", ["-C", dir, "pull", "--ff-only"]);
+    if (r.code !== 0) throw new Error(`git pull failed: ${(r.stderr || r.stdout).trim()}`);
+    return { before, after: await head() };
+  }
+}
+
+export class ProjectLocks {
+  private held = new Set<string>();
+  tryAcquire(key: string) {
+    if (this.held.has(key)) return false;
+    this.held.add(key);
+    return true;
+  }
+  release(key: string) {
+    this.held.delete(key);
+  }
+  isHeld(key: string) {
+    return this.held.has(key);
+  }
+}
+
+export interface DeployHooks {
+  setStatus(status: DeployStatus, extra?: { commitBefore?: string; commitAfter?: string; error?: string }): void | Promise<void>;
+  log(line: string): void;
+}
+
+export interface DeployDeps {
+  engine: Engine;
+  locks: ProjectLocks;
+  git?: GitProvider;
+  /** Runs before anything is touched. Throwing aborts the deploy. */
+  backup?: (t: ComposeTarget) => Promise<void>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+export interface DeployOptions {
+  healthTimeoutMs: number;
+  healthPollMs: number;
+  /** For services without a healthcheck: how long they must stay up. */
+  stableMs: number;
+  /** How many old image versions to keep per service. */
+  retention: number;
+}
+
+export const DEFAULT_DEPLOY_OPTIONS: DeployOptions = {
+  healthTimeoutMs: 180_000,
+  healthPollMs: 2_000,
+  stableMs: 10_000,
+  retention: 3,
+};
+
+export interface DeployRequest {
+  deployId: string;
+  target: ComposeTarget;
+  /** Services to build and replace. */
+  services: string[];
+  pull: boolean;
+}
+
+export interface RollbackRequest {
+  deployId: string;
+  target: ComposeTarget;
+  services: string[];
+  /** The deployment whose images should become live again. */
+  targetDeployId: string;
+}
+
+export interface DeployResult {
+  status: "live" | "failed" | "rolled_back";
+  error?: string;
+}
+
+const tagPrefix = (project: string, service: string) => `reploy/${project}-${service}`;
+
+async function idOfRef(engine: Engine, ref: string): Promise<string | undefined> {
+  const entries = await engine.listImages(ref);
+  return (entries.find((e) => e.ref === ref || e.ref.endsWith(`/${ref}`)) ?? entries[0])?.id;
+}
+
+interface Snapshot {
+  service: string;
+  imageRef: string;
+  imageId: string;
+  prevTag: string;
+}
+
+export interface GateOptions {
+  timeoutMs: number;
+  pollMs: number;
+  stableMs: number;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+/** Wait until every service is healthy (or stably running when it has no healthcheck). */
+export async function healthGate(
+  engine: Engine,
+  project: string,
+  services: string[],
+  o: GateOptions,
+  log: (l: string) => void,
+): Promise<{ ok: boolean; reason?: string }> {
+  const start = o.now();
+  const stable = new Map<string, { startedAt: number; since: number }>();
+  const restarts = new Map<string, number>();
+  const bump = (s: string) => {
+    const n = (restarts.get(s) ?? 0) + 1;
+    restarts.set(s, n);
+    return n;
+  };
+
+  for (;;) {
+    const all = await engine.listContainers();
+    const pending: string[] = [];
+    for (const s of services) {
+      const c = findServiceContainers(all, project, s)[0];
+      if (!c) {
+        pending.push(s);
+        continue;
+      }
+      if (c.state === "exited" || c.state === "dead") return { ok: false, reason: `${s} exited` };
+      if (c.state === "restarting") {
+        if (bump(s) >= 3) return { ok: false, reason: `${s} is restarting in a loop` };
+        pending.push(s);
+        continue;
+      }
+      if (c.health === "unhealthy") return { ok: false, reason: `${s} is unhealthy` };
+      if (c.health === "starting") {
+        pending.push(s);
+        continue;
+      }
+      if (c.health === "healthy") continue;
+
+      // No healthcheck: it must stay up for stableMs without restarting.
+      const st = stable.get(s);
+      if (!st || st.startedAt !== c.startedAt) {
+        if (st && bump(s) >= 3) return { ok: false, reason: `${s} keeps restarting` };
+        stable.set(s, { startedAt: c.startedAt, since: o.now() });
+        pending.push(s);
+        continue;
+      }
+      if (o.now() - st.since < o.stableMs) pending.push(s);
+    }
+    if (pending.length === 0) return { ok: true };
+    if (o.now() - start > o.timeoutMs) return { ok: false, reason: `timed out waiting for ${pending.join(", ")}` };
+    log(`waiting for ${pending.join(", ")}`);
+    await o.sleep(o.pollMs);
+  }
+}
+
+async function applyRetention(
+  engine: Engine,
+  project: string,
+  service: string,
+  keep: number,
+  inUse: Set<string>,
+  log: (l: string) => void,
+) {
+  const entries = await engine.listImages(tagPrefix(project, service));
+  const byId = new Map<string, { created: number; refs: string[] }>();
+  for (const e of entries) {
+    const g = byId.get(e.id) ?? { created: e.created, refs: [] };
+    g.refs.push(e.ref);
+    byId.set(e.id, g);
+  }
+  const ordered = [...byId.entries()].sort((a, b) => b[1].created - a[1].created);
+  for (const [id, g] of ordered.slice(Math.max(keep, 1))) {
+    if (inUse.has(id)) continue;
+    for (const ref of g.refs) {
+      try {
+        await engine.removeImage(ref);
+      } catch (e) {
+        log(`could not remove ${ref}: ${(e as Error).message}`);
+      }
+    }
+  }
+}
+
+type Mode = { kind: "deploy"; pull: boolean } | { kind: "rollback"; targetDeployId: string };
+
+async function execute(
+  req: { deployId: string; target: ComposeTarget; services: string[] },
+  mode: Mode,
+  deps: DeployDeps,
+  hooks: DeployHooks,
+  options: Partial<DeployOptions> = {},
+): Promise<DeployResult> {
+  const opts = { ...DEFAULT_DEPLOY_OPTIONS, ...options };
+  const { engine } = deps;
+  const project = req.target.projectName;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = deps.now ?? Date.now;
+  const log = (l: string) => hooks.log(l);
+  const gate = (timeoutMs = opts.healthTimeoutMs) =>
+    healthGate(engine, project, req.services, { timeoutMs, pollMs: opts.healthPollMs, stableMs: opts.stableMs, sleep, now }, log);
+
+  if (!deps.locks.tryAcquire(project)) {
+    log(`another deployment of ${project} is already running`);
+    await hooks.setStatus("failed", { error: "another deployment is running" });
+    return { status: "failed", error: "another deployment is running" };
+  }
+
+  const fail = async (error: string, status: "failed" | "rolled_back" = "failed"): Promise<DeployResult> => {
+    log(error);
+    await hooks.setStatus(status, { error });
+    return { status, error };
+  };
+
+  try {
+    // 1. Fetch new code
+    if (mode.kind === "deploy" && mode.pull && deps.git) {
+      await hooks.setStatus("fetching");
+      try {
+        const r = await deps.git.pull(req.target.workdir);
+        log(r.before === r.after ? `already at ${r.after.slice(0, 8)}` : `updated ${r.before.slice(0, 8)} -> ${r.after.slice(0, 8)}`);
+        await hooks.setStatus("fetching", { commitBefore: r.before, commitAfter: r.after });
+      } catch (e) {
+        return await fail((e as Error).message);
+      }
+    }
+
+    // 2. Backup first. A failed backup means nothing has been touched.
+    if (mode.kind === "deploy" && deps.backup) {
+      log("running pre-deploy backup");
+      try {
+        await deps.backup(req.target);
+      } catch (e) {
+        return await fail(`backup failed, not deploying: ${(e as Error).message}`);
+      }
+    }
+
+    // 3. Remember what is live now and protect it from pruning.
+    const containers = await engine.listContainers();
+    const snaps: Snapshot[] = [];
+    for (const s of req.services) {
+      const c = findServiceContainers(containers, project, s)[0];
+      if (!c) continue;
+      const prevTag = `${tagPrefix(project, s)}:prev-${req.deployId}`;
+      await engine.tagImage(c.imageId, prevTag);
+      snaps.push({ service: s, imageRef: c.image, imageId: c.imageId, prevTag });
+    }
+    const refOf = (s: string) => snaps.find((x) => x.service === s)?.imageRef;
+
+    // 4. Build, or point the tags at the old images
+    if (mode.kind === "deploy") {
+      await hooks.setStatus("building");
+      log(`building ${req.services.join(", ")}`);
+      try {
+        await engine.compose.build(req.target, req.services, log);
+      } catch (e) {
+        return await fail(`build failed, the running version was not touched: ${(e as Error).message}`);
+      }
+    } else {
+      for (const s of req.services) {
+        const ref = refOf(s);
+        const entries = await engine.listImages(tagPrefix(project, s));
+        const src = entries.find((e) => e.ref.endsWith(`:${mode.targetDeployId}`));
+        if (!ref || !src) {
+          return await fail(`the image for deployment ${mode.targetDeployId} (${s}) is no longer available`);
+        }
+        await engine.tagImage(src.ref, ref);
+        log(`${s}: switched back to ${src.ref}`);
+      }
+    }
+
+    // 5. Replace containers
+    await hooks.setStatus("starting");
+    let problem: string | undefined;
+    try {
+      await engine.compose.up(req.target, { services: req.services, noBuild: true, noDeps: true, onLine: log });
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+
+    // 6. Health gate
+    if (!problem) {
+      await hooks.setStatus("health_check");
+      const g = await gate();
+      if (!g.ok) problem = g.reason;
+    }
+
+    // 7a. Healthy: keep the new images tagged for later rollbacks
+    if (!problem) {
+      const after = await engine.listContainers();
+      const inUse = new Set<string>();
+      for (const s of req.services) {
+        const c = findServiceContainers(after, project, s)[0];
+        const ref = c?.image ?? refOf(s);
+        if (c) inUse.add(c.imageId);
+        if (ref) await engine.tagImage(ref, `${tagPrefix(project, s)}:${req.deployId}`).catch((e) => log(String(e)));
+      }
+      for (const s of req.services) await applyRetention(engine, project, s, opts.retention, inUse, log);
+      await hooks.setStatus("live");
+      log("live");
+      return { status: "live" };
+    }
+
+    // 7b. Not healthy: put the old images back
+    log(`new version failed: ${problem}`);
+    if (snaps.length === 0) return await fail(`${problem} (nothing to roll back to)`);
+    log("rolling back");
+    try {
+      for (const sn of snaps) await engine.tagImage(sn.prevTag, sn.imageRef);
+      await engine.compose.up(req.target, { services: snaps.map((s) => s.service), noBuild: true, noDeps: true, onLine: log });
+      const g = await gate(Math.min(opts.healthTimeoutMs, 90_000));
+      if (!g.ok) return await fail(`${problem}; rollback also failed: ${g.reason}`);
+    } catch (e) {
+      return await fail(`${problem}; rollback also failed: ${(e as Error).message}`);
+    }
+    return await fail(`rolled back: ${problem}`, "rolled_back");
+  } finally {
+    deps.locks.release(project);
+  }
+}
+
+export function runDeploy(req: DeployRequest, deps: DeployDeps, hooks: DeployHooks, options?: Partial<DeployOptions>) {
+  return execute(req, { kind: "deploy", pull: req.pull }, deps, hooks, options);
+}
+
+export function runRollback(req: RollbackRequest, deps: DeployDeps, hooks: DeployHooks, options?: Partial<DeployOptions>) {
+  return execute(req, { kind: "rollback", targetDeployId: req.targetDeployId }, deps, hooks, options);
+}
+
+export { idOfRef };

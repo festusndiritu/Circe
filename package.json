@@ -1,0 +1,20 @@
+{
+  "name": "reploy",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "bun run apps/server/src/cli.ts serve --dev",
+    "dev:web": "bun --cwd apps/web run dev",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json && bun --cwd apps/web run typecheck",
+    "doctor": "bun run apps/server/src/cli.ts doctor",
+    "build:web": "bun --cwd apps/web run build",
+    "build": "bun run scripts/build.ts",
+    "build:win": "bun run scripts/build.ts --target=bun-windows-x64"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.0"
+  }
+}

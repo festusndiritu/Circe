@@ -1,0 +1,5 @@
+# One line-ending style everywhere so patches made on Fedora apply cleanly on Windows.
+* text=auto eol=lf
+*.ps1 text eol=lf
+*.png binary
+*.ico binary

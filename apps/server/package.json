@@ -1,0 +1,10 @@
+{
+  "name": "@reploy/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@reploy/core": "workspace:*",
+    "hono": "^4.6.0"
+  }
+}

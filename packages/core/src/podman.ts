@@ -1,0 +1,195 @@
+import { run, streamLines } from "./proc.ts";
+import {
+  EngineError,
+  type ComposeApi,
+  type ComposeConfig,
+  type ComposeTarget,
+  type ComposeUpOptions,
+  type ContainerInfo,
+  type ContainerState,
+  type Engine,
+  type EngineEvent,
+  type EngineVersion,
+  type Health,
+  type ImageEntry,
+  type PortMapping,
+} from "./types.ts";
+
+const STATES: ContainerState[] = ["running", "exited", "created", "paused", "restarting", "dead"];
+
+function asState(s: unknown): ContainerState {
+  const v = String(s ?? "").toLowerCase();
+  return (STATES as string[]).includes(v) ? (v as ContainerState) : "unknown";
+}
+
+function healthFromStatus(status: string): Health {
+  const m = /\((healthy|unhealthy|starting)\)/i.exec(status);
+  return m ? (m[1]!.toLowerCase() as Health) : "none";
+}
+
+/** Convert one entry of `podman ps -a --format json`. Defensive: field names vary by version. */
+export function parseContainer(p: Record<string, any>): ContainerInfo {
+  const names: unknown = p.Names ?? p.Name;
+  const name = Array.isArray(names) ? String(names[0] ?? "") : String(names ?? "");
+  const ports: PortMapping[] = Array.isArray(p.Ports)
+    ? p.Ports.map((x: any) => ({
+        hostIp: String(x.host_ip ?? x.HostIp ?? ""),
+        hostPort: Number(x.host_port ?? x.HostPort ?? 0),
+        containerPort: Number(x.container_port ?? x.ContainerPort ?? 0),
+        protocol: String(x.protocol ?? x.Protocol ?? "tcp"),
+      }))
+    : [];
+  const started = p.StartedAt ?? p.Started ?? 0;
+  return {
+    id: String(p.Id ?? p.ID ?? ""),
+    name,
+    image: String(p.Image ?? ""),
+    imageId: String(p.ImageID ?? p.ImageId ?? ""),
+    state: asState(p.State),
+    health: healthFromStatus(String(p.Status ?? "")),
+    startedAt: typeof started === "number" ? started : Date.parse(String(started)) / 1000 || 0,
+    labels: (p.Labels ?? {}) as Record<string, string>,
+    ports,
+  };
+}
+
+function composeArgs(t: ComposeTarget): string[] {
+  const a = ["compose", "-p", t.projectName, "--project-directory", t.workdir];
+  for (const f of t.files ?? []) a.push("-f", f);
+  if (t.envFile) a.push("--env-file", t.envFile);
+  return a;
+}
+
+export class PodmanEngine implements Engine {
+  readonly kind = "podman";
+  constructor(private readonly bin = "podman") {}
+
+  private async must(args: string[], what: string) {
+    const r = await run(this.bin, args);
+    if (r.code !== 0) throw new EngineError(`${what} failed: ${r.stderr.trim() || r.stdout.trim()}`, r.code, r.stderr);
+    return r;
+  }
+
+  async ready() {
+    const r = await run(this.bin, ["info", "--format", "json"], { timeoutMs: 15_000 });
+    return r.code === 0;
+  }
+
+  async version(): Promise<EngineVersion> {
+    const out: EngineVersion = { client: "" };
+    const v = await run(this.bin, ["version", "--format", "json"], { timeoutMs: 15_000 });
+    if (v.code === 0) {
+      try {
+        const j = JSON.parse(v.stdout);
+        out.client = j?.Client?.Version ?? "";
+        out.server = j?.Server?.Version;
+      } catch {}
+    }
+    const c = await run(this.bin, ["compose", "version"], { timeoutMs: 15_000 });
+    if (c.code === 0) out.compose = (c.stdout.trim() || c.stderr.trim()).split("\n").pop();
+    return out;
+  }
+
+  async listContainers() {
+    const r = await this.must(["ps", "-a", "--format", "json"], "podman ps");
+    const arr = JSON.parse(r.stdout || "[]");
+    return (Array.isArray(arr) ? arr : []).map(parseContainer);
+  }
+
+  async startContainers(names: string[]) {
+    if (names.length) await this.must(["start", ...names], "podman start");
+  }
+  async stopContainers(names: string[]) {
+    if (names.length) await this.must(["stop", ...names], "podman stop");
+  }
+  async restartContainers(names: string[]) {
+    if (names.length) await this.must(["restart", ...names], "podman restart");
+  }
+
+  async *logs(name: string, opts: { follow?: boolean; tail?: number; signal?: AbortSignal } = {}) {
+    const args = ["logs", "--timestamps", "--tail", String(opts.tail ?? 200)];
+    if (opts.follow) args.push("--follow");
+    args.push(name);
+    yield* streamLines(this.bin, args, { signal: opts.signal });
+  }
+
+  async *events(signal?: AbortSignal): AsyncGenerator<EngineEvent> {
+    for await (const line of streamLines(this.bin, ["events", "--format", "json", "--filter", "type=container"], { signal })) {
+      try {
+        const j = JSON.parse(line);
+        yield {
+          type: String(j.Type ?? j.type ?? ""),
+          action: String(j.Status ?? j.status ?? j.Action ?? ""),
+          name: String(j.Name ?? j.Actor?.Attributes?.name ?? ""),
+          time: Number(j.time ?? j.Time ?? 0),
+          attributes: (j.Attributes ?? j.Actor?.Attributes ?? {}) as Record<string, string>,
+        };
+      } catch {
+        // ignore non-JSON lines
+      }
+    }
+  }
+
+  async tagImage(source: string, target: string) {
+    await this.must(["tag", source, target], "podman tag");
+  }
+
+  async removeImage(ref: string) {
+    await this.must(["rmi", ref], "podman rmi");
+  }
+
+  async listImages(refPrefix: string): Promise<ImageEntry[]> {
+    const r = await this.must(["images", "--format", "json"], "podman images");
+    const arr = JSON.parse(r.stdout || "[]") as any[];
+    const out: ImageEntry[] = [];
+    for (const img of arr) {
+      const names: string[] = img.Names ?? img.names ?? [];
+      for (const n of names) {
+        if (n.startsWith(refPrefix) || n.includes(`/${refPrefix}`)) {
+          out.push({ ref: n, id: String(img.Id ?? img.ID ?? ""), created: Number(img.Created ?? img.CreatedAt ?? 0) });
+        }
+      }
+    }
+    return out;
+  }
+
+  readonly compose: ComposeApi = {
+    config: async (t: ComposeTarget): Promise<ComposeConfig> => {
+      const r = await run(this.bin, [...composeArgs(t), "config", "--format", "json"], { cwd: t.workdir });
+      if (r.code !== 0) throw new EngineError(`compose config failed: ${r.stderr.trim()}`, r.code, r.stderr);
+      try {
+        return JSON.parse(r.stdout) as ComposeConfig;
+      } catch {
+        throw new EngineError(
+          "compose provider did not return JSON from `config --format json` (podman-compose? use docker-compose as the provider)",
+        );
+      }
+    },
+
+    configHashes: async (t: ComposeTarget) => {
+      const r = await run(this.bin, [...composeArgs(t), "config", "--hash", "*"], { cwd: t.workdir });
+      const out: Record<string, string> = {};
+      if (r.code !== 0) return out;
+      for (const line of r.stdout.split(/\r?\n/)) {
+        const [svc, hash] = line.trim().split(/\s+/);
+        if (svc && hash) out[svc] = hash;
+      }
+      return out;
+    },
+
+    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void) => {
+      const r = await run(this.bin, [...composeArgs(t), "build", ...services], { cwd: t.workdir, onLine });
+      if (r.code !== 0) throw new EngineError(`compose build failed (exit ${r.code})`, r.code, r.stderr);
+    },
+
+    up: async (t: ComposeTarget, o: ComposeUpOptions = {}) => {
+      const args = [...composeArgs(t), "up", "-d"];
+      if (o.noBuild) args.push("--no-build");
+      if (o.noRecreate) args.push("--no-recreate");
+      if (o.noDeps) args.push("--no-deps");
+      args.push(...(o.services ?? []));
+      const r = await run(this.bin, args, { cwd: t.workdir, onLine: o.onLine });
+      if (r.code !== 0) throw new EngineError(`compose up failed (exit ${r.code})`, r.code, r.stderr);
+    },
+  };
+}

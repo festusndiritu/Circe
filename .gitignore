@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+apps/server/src/ui/bundle.generated.ts
+.reploy-dev/
