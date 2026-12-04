@@ -67,7 +67,9 @@ export function createApp(ctx: Ctx) {
       );
   });
 
-  // CSRF: browsers always send Origin on cross-site writes. It must match the Host we were addressed as.
+  // CSRF: browsers always send Origin on cross-site writes. It must match the Host we were addressed as, or the
+  // browser must say Sec-Fetch-Site: same-origin (pages cannot forge it). Behind a proxy or Cloudflare tunnel the
+  // Host header is rewritten, so Host alone would refuse the real UI.
   app.use("/api/*", async (c, next) => {
     const m = c.req.method;
     if (m !== "GET" && m !== "HEAD" && m !== "OPTIONS") {
@@ -77,7 +79,7 @@ export function createApp(ctx: Ctx) {
         try {
           host = new URL(origin).host;
         } catch {}
-        if (host !== c.req.header("host")) return bad(c, 403, "cross-origin request refused");
+        if (c.req.header("sec-fetch-site") !== "same-origin" && host !== c.req.header("host")) return bad(c, 403, "cross-origin request refused");
       }
     }
     await next();

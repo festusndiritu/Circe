@@ -77,6 +77,12 @@ describe("auth", () => {
     expect(r.status).toBe(403);
   });
 
+  test("same-origin writes through a proxy that rewrites Host are allowed", async () => {
+    const s = await boot();
+    const r = await s.req("/api/auth/setup", { body: { username: "admin", password: PW }, headers: { origin: "https://reploy.example.xyz", "sec-fetch-site": "same-origin" } });
+    expect(r.status).toBe(200);
+  });
+
   test("session cookie is HttpOnly and SameSite=Strict", async () => {
     const s = await boot();
     const r = await s.req("/api/auth/setup", { body: { username: "admin", password: PW } });

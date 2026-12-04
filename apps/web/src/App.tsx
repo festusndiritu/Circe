@@ -1,76 +1,50 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, setUnauthorizedHandler } from "./api";
-import { Adopt, Dashboard, Deployment, Host, Logs, Project } from "./pages";
-import { Banner } from "./ui";
+import { Layers, LogOut, Server } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, setUnauthorizedHandler } from "@/api";
+import { AuthPage } from "@/auth";
+import { Logo, ThemeToggle } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
+import { cn } from "@/lib/utils";
+import { Adopt, Dashboard, Deployment, Host, Logs, Project } from "@/pages";
 
 interface AuthState {
   setupRequired: boolean;
   authenticated: boolean;
   username: string | null;
-  version: string;
 }
 
+const ROUTES: Record<string, (arg: string) => ReactNode> = {
+  p: (id) => <Project id={id} key={id} />,
+  d: (id) => <Deployment id={id} key={id} />,
+  l: (id) => <Logs id={id} key={id} />,
+  adopt: () => <Adopt />,
+  host: () => <Host />,
+};
+
+const NAV = [
+  { to: "", label: "Projects", icon: Layers },
+  { to: "host", label: "This PC", icon: Server },
+];
+
 function useHash() {
-  const [h, setH] = useState(location.hash || "#/");
+  const [h, setH] = useState(location.hash);
   useEffect(() => {
-    const f = () => setH(location.hash || "#/");
+    const f = () => setH(location.hash);
     addEventListener("hashchange", f);
     return () => removeEventListener("hashchange", f);
   }, []);
   return h;
 }
 
-function AuthForm({ setup, onDone }: { setup: boolean; onDone: () => void }) {
-  const [username, setUsername] = useState(setup ? "admin" : "");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api(setup ? "/api/auth/setup" : "/api/auth/login", { username, password });
-      onDone();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="card auth" onSubmit={submit}>
-      <h1>{setup ? "Welcome to Reploy" : "Sign in"}</h1>
-      <p className="muted" style={{ marginTop: 0 }}>
-        {setup ? "Create the admin account for this PC. It stays on this machine." : "Reploy control panel"}
-      </p>
-      {error ? <Banner tone="bad">{error}</Banner> : null}
-      <div className="field">
-        <label htmlFor="u">Username</label>
-        <input id="u" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
-      </div>
-      <div className="field">
-        <label htmlFor="p">Password</label>
-        <input id="p" type="password" autoComplete={setup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
-        {setup ? <div className="hint">At least 10 characters. A few random words is fine.</div> : null}
-      </div>
-      <button className="primary" disabled={busy || !username || !password} type="submit">
-        {setup ? "Create account" : "Sign in"}
-      </button>
-    </form>
-  );
-}
-
 export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
-  const hash = useHash();
+  const [, route = "", arg = ""] = useHash().replace(/^#/, "").split("/");
 
   const refresh = () =>
     api<AuthState>("/api/auth/state")
       .then(setAuth)
-      .catch(() => setAuth({ setupRequired: false, authenticated: false, username: null, version: "" }));
+      .catch(() => setAuth({ setupRequired: false, authenticated: false, username: null }));
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuth((a) => (a ? { ...a, authenticated: false } : a)));
@@ -78,68 +52,47 @@ export default function App() {
   }, []);
 
   if (!auth) return null;
-  if (auth.setupRequired || !auth.authenticated) {
-    return (
-      <div className="shell">
-        <AuthForm setup={auth.setupRequired} onDone={refresh} />
-      </div>
-    );
-  }
-
-  const [, route = "", arg = ""] = hash.replace(/^#/, "").split("/");
-  let page;
-  switch (route) {
-    case "p":
-      page = <Project id={arg} key={arg} />;
-      break;
-    case "d":
-      page = <Deployment id={arg} key={arg} />;
-      break;
-    case "l":
-      page = <Logs id={arg} key={arg} />;
-      break;
-    case "adopt":
-      page = <Adopt />;
-      break;
-    case "host":
-      page = <Host />;
-      break;
-    default:
-      page = <Dashboard />;
-  }
-  const current = route === "host" ? "host" : route === "adopt" ? "adopt" : "projects";
+  if (auth.setupRequired || !auth.authenticated) return <AuthPage setup={auth.setupRequired} onDone={refresh} />;
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <a className="brand" href="#/">
-          <span className="brand-mark" aria-hidden>
-            R
-          </span>
-          Reploy
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <aside className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b p-3 md:sticky md:top-0 md:h-screen md:w-60 md:flex-col md:items-stretch md:gap-4 md:border-b-0 md:border-r md:p-4">
+        <a href="#/" className="px-2 md:py-1">
+          <Logo />
         </a>
-        <nav className="nav" aria-label="Main">
-          <a href="#/" aria-current={current === "projects" ? "page" : undefined}>
-            Projects
-          </a>
-          <a href="#/host" aria-current={current === "host" ? "page" : undefined}>
-            This PC
-          </a>
+        <nav className="flex flex-1 gap-1 md:flex-col md:flex-none">
+          {NAV.map(({ to, label, icon: Icon }) => (
+            <a
+              key={to}
+              href={`#/${to}`}
+              aria-current={(to === "host") === (route === "host") ? "page" : undefined}
+              className={cn("flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground [&_svg]:size-4")}
+            >
+              <Icon />
+              {label}
+            </a>
+          ))}
         </nav>
-        <div className="who">
-          <span>{auth.username}</span>
-          <button
-            className="small"
-            onClick={async () => {
-              await api("/api/auth/logout", {});
-              refresh();
-            }}
-          >
-            Sign out
-          </button>
+        <div className="flex items-center gap-1 md:mt-auto md:justify-between md:border-t md:pt-3">
+          <span className="truncate px-2 text-sm text-muted-foreground">{auth.username}</span>
+          <div className="flex">
+            <ThemeToggle />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Sign out"
+              onClick={async () => {
+                await api("/api/auth/logout", {});
+                refresh();
+              }}
+            >
+              <LogOut />
+            </Button>
+          </div>
         </div>
-      </header>
-      <main>{page}</main>
+      </aside>
+      <main className="mx-auto w-full max-w-5xl flex-1 p-6 md:p-8">{(ROUTES[route] ?? (() => <Dashboard />))(arg)}</main>
+      <Toaster />
     </div>
   );
 }

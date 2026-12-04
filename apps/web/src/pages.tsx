@@ -1,18 +1,18 @@
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  ago,
-  api,
-  useLoad,
-  useStatusFeed,
-  type DeploymentView,
-  type ProjectSummary,
-  type ProjectView,
-  type ServiceView,
-  type StatusSnapshot,
-} from "./api";
-import { Banner, Chip, Dot, LogView, useToast } from "./ui";
+import { toast } from "sonner";
+import { ago, api, useLoad, useStatusFeed, type DeploymentView, type ProjectSummary, type ProjectView, type ServiceView, type StatusSnapshot } from "@/api";
+import { Confirm, Dot, Empty, Field, LogView, Mono, PageHeader, Pending, StatusBadge } from "@/components/common";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export const go = (hash: string) => (location.hash = hash);
+const go = (hash: string) => (location.hash = hash);
+const err = (e: unknown) => toast.error((e as Error).message);
 
 /* ------------------------------------------------------------------ Dashboard */
 
@@ -20,72 +20,56 @@ export function Dashboard() {
   const { data, error, reload } = useLoad<ProjectSummary[]>(() => api("/api/projects"));
   const [live, setLive] = useState<Record<string, StatusSnapshot>>({});
   useStatusFeed((list) => setLive(Object.fromEntries(list.map((p) => [p.id, p]))));
-
-  if (error) return <Banner tone="bad">{error}</Banner>;
-  if (!data) return <p className="muted">Loading...</p>;
+  if (!data) return <Pending error={error} />;
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Projects</h1>
-          <p className="muted sub">Everything Reploy manages on this PC.</p>
-        </div>
-        <div className="actions">
-          <a className="btn" href="#/adopt">
-            Adopt a running project
-          </a>
-        </div>
-      </div>
-
+      <PageHeader title="Projects" sub="Everything Reploy manages on this PC.">
+        <Button variant="outline" size="icon" onClick={reload} aria-label="Refresh">
+          <RefreshCw />
+        </Button>
+        <Button asChild>
+          <a href="#/adopt">Adopt a running project</a>
+        </Button>
+      </PageHeader>
       {data.length === 0 ? (
-        <div className="card empty">
-          <h2>Nothing here yet</h2>
-          <p className="muted">
-            Reploy can take over a compose project that is already running, without restarting it. Your apps keep running the whole time.
-          </p>
-          <p>
-            <a className="btn primary" href="#/adopt">
-              Find running projects
-            </a>
-          </p>
-        </div>
+        <Empty title="Nothing here yet">
+          <p>Reploy can take over a compose project that is already running, without restarting it. Your apps keep running the whole time.</p>
+          <Button asChild>
+            <a href="#/adopt">Find running projects</a>
+          </Button>
+        </Empty>
       ) : (
-        <div className="grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4">
           {data.map((p) => {
             const l = live[p.id];
-            const status = l?.deploying ? "building" : (l?.status ?? p.status);
             return (
-              <a key={p.id} className="card project-card" href={`#/p/${p.id}`}>
-                <h3>
-                  {p.name} <Chip status={status} />
-                </h3>
-                <div className="muted small mono">{p.workdir}</div>
-                <div className="dots">
-                  {p.services.map((s) => (
-                    <span key={s.id} className="dot-label">
-                      <Dot status={l?.services.find((x) => x.id === s.id)?.status ?? s.status} />
-                      {s.name}
-                    </span>
-                  ))}
-                </div>
-                <div className="muted small" style={{ marginTop: 12 }}>
-                  {p.lastDeployment ? (
-                    <>
-                      Last deploy {ago(p.lastDeployment.startedAt)}: {p.lastDeployment.status.replace("_", " ")}
-                    </>
-                  ) : (
-                    "No deployments yet"
-                  )}
-                </div>
+              <a key={p.id} href={`#/p/${p.id}`} className="group">
+                <Card className="h-full gap-3 transition-colors group-hover:border-foreground/30">
+                  <CardHeader className="flex-row items-center justify-between gap-2">
+                    <CardTitle className="truncate text-base">{p.name}</CardTitle>
+                    <StatusBadge status={l?.deploying ? "building" : (l?.status ?? p.status)} />
+                  </CardHeader>
+                  <CardContent className="grid gap-3">
+                    <Mono className="truncate">{p.workdir}</Mono>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      {p.services.map((s) => (
+                        <span key={s.id} className="inline-flex items-center gap-1.5">
+                          <Dot status={l?.services.find((x) => x.id === s.id)?.status ?? s.status} />
+                          {s.name}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {p.lastDeployment ? `Last deploy ${ago(p.lastDeployment.startedAt)}: ${p.lastDeployment.status.replace("_", " ")}` : "No deployments yet"}
+                    </p>
+                  </CardContent>
+                </Card>
               </a>
             );
           })}
         </div>
       )}
-      <button className="link small" style={{ marginTop: 16 }} onClick={reload}>
-        Refresh
-      </button>
     </>
   );
 }
@@ -96,337 +80,303 @@ interface Discovered {
   name: string;
   workdir: string;
   adopted: boolean;
-  services: { name: string; dependsOn: string[]; image: string }[];
+  services: { name: string }[];
 }
 
 export function Adopt() {
   const { data, error } = useLoad<Discovered[]>(() => api("/api/discover"));
   const [backup, setBackup] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
 
   async function adopt(name: string) {
     setBusy(name);
-    setErr(null);
     try {
-      const r = await api<{ id: string }>("/api/projects/adopt", { name, backupCmd: backup[name] ?? "" });
-      go(`#/p/${r.id}`);
+      go(`#/p/${(await api<{ id: string }>("/api/projects/adopt", { name, backupCmd: backup[name] ?? "" })).id}`);
     } catch (e) {
-      setErr((e as Error).message);
-    } finally {
+      err(e);
       setBusy(null);
     }
   }
 
+  if (!data) return <Pending error={error} />;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Adopt a running project</h1>
-          <p className="muted sub">Reploy reads the project from Podman and starts managing it. No container is stopped, rebuilt or recreated.</p>
+      <PageHeader title="Adopt a running project" sub="Reploy reads the project from Podman and starts managing it. No container is stopped, rebuilt or recreated." />
+      {data.length === 0 ? (
+        <Empty title="No compose projects found">
+          <p>Start your project with compose first (for example `podman compose up -d`), then come back.</p>
+        </Empty>
+      ) : (
+        <div className="grid gap-4">
+          {data.map((p) => (
+            <Card key={p.name}>
+              <CardHeader className="flex-row items-start justify-between gap-2">
+                <div className="grid gap-1.5">
+                  <CardTitle>{p.name}</CardTitle>
+                  <Mono>{p.workdir || "folder unknown"}</Mono>
+                </div>
+                {p.adopted ? <StatusBadge status="running" /> : null}
+              </CardHeader>
+              <CardContent className="grid gap-4">
+                <p className="text-sm text-muted-foreground">{p.services.map((s) => s.name).join(", ")}</p>
+                {p.adopted ? (
+                  <p className="text-sm text-muted-foreground">Already managed.</p>
+                ) : (
+                  <>
+                    <Field
+                      label="Command to run before each deploy (optional)"
+                      id={`b-${p.name}`}
+                      hint="Runs in the project folder. If it fails, the deploy stops before anything changes. Use it for your database backup."
+                    >
+                      <Input id={`b-${p.name}`} placeholder=".\deploy\backup-pava.ps1" value={backup[p.name] ?? ""} onChange={(e) => setBackup({ ...backup, [p.name]: e.target.value })} />
+                    </Field>
+                    <Button className="justify-self-start" disabled={busy === p.name} onClick={() => adopt(p.name)}>
+                      {busy === p.name ? "Adopting..." : "Adopt"}
+                    </Button>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          ))}
         </div>
-      </div>
-      {error ? <Banner tone="bad">{error}</Banner> : null}
-      {err ? <Banner tone="bad">{err}</Banner> : null}
-      {data && data.length === 0 ? (
-        <div className="card empty">
-          <h2>No compose projects found</h2>
-          <p className="muted">Start your project with compose first (for example `podman compose up -d`), then come back.</p>
-        </div>
-      ) : null}
-      {data?.map((p) => (
-        <div className="card" key={p.name} style={{ marginBottom: 14 }}>
-          <div className="page-head" style={{ marginBottom: 8 }}>
-            <div>
-              <h2 style={{ marginBottom: 2 }}>{p.name}</h2>
-              <div className="muted small mono">{p.workdir || "folder unknown"}</div>
-            </div>
-            {p.adopted ? <Chip status="running" /> : null}
-          </div>
-          <p className="small muted">{p.services.map((s) => s.name).join(", ")}</p>
-          {p.adopted ? (
-            <p className="small muted">Already managed.</p>
-          ) : (
-            <>
-              <div className="field">
-                <label htmlFor={`b-${p.name}`}>Command to run before each deploy (optional)</label>
-                <input
-                  id={`b-${p.name}`}
-                  type="text"
-                  placeholder=".\deploy\backup-pava.ps1"
-                  value={backup[p.name] ?? ""}
-                  onChange={(e) => setBackup({ ...backup, [p.name]: e.target.value })}
-                />
-                <div className="hint">Runs in the project folder. If it fails, the deploy stops before anything changes. Use it for your database backup.</div>
-              </div>
-              <button className="primary" disabled={busy === p.name} onClick={() => adopt(p.name)}>
-                {busy === p.name ? "Adopting..." : "Adopt"}
-              </button>
-            </>
-          )}
-        </div>
-      ))}
+      )}
     </>
   );
 }
 
 /* -------------------------------------------------------------------- Project */
 
+type Run = (key: string, path: string, body?: unknown, method?: string) => Promise<unknown>;
+
 export function Project({ id }: { id: string }) {
-  const { data, error, reload } = useLoad<ProjectView>(() => api(`/api/projects/${id}`), [id]);
-  const toast = useToast();
+  const { data: p, error, reload } = useLoad<ProjectView>(() => api(`/api/projects/${id}`), [id]);
   const [busy, setBusy] = useState<string | null>(null);
 
   // Refresh when the live feed says something changed for this project.
   useStatusFeed((list) => {
-    const mine = list.find((p) => p.id === id);
-    if (!mine || !data) return;
-    const sig = (x: { status: string; services: { id: string; status: string }[] }) => x.status + x.services.map((s) => s.status).join(",");
-    if (sig(mine) !== sig({ status: data.status, services: data.services })) reload();
+    const mine = list.find((x) => x.id === id);
+    if (!mine || !p) return;
+    const sig = (x: { status: string; services: { status: string }[] }) => x.status + x.services.map((s) => s.status).join(",");
+    if (sig(mine) !== sig(p)) reload();
   });
 
-  async function run(key: string, path: string, body?: unknown, method?: string) {
+  const run: Run = async (key, path, body, method) => {
     setBusy(key);
     try {
       const r = await api(path, body ?? (method ? undefined : {}), method);
       reload();
       return r;
     } catch (e) {
-      toast.show((e as Error).message);
+      err(e);
     } finally {
       setBusy(null);
     }
-  }
-
-  async function deploy() {
-    const r = (await run("deploy", `/api/projects/${id}/deploy`, {})) as { id: string } | undefined;
+  };
+  const open = async (key: string, path: string, body: unknown) => {
+    const r = (await run(key, path, body)) as { id: string } | undefined;
     if (r?.id) go(`#/d/${r.id}`);
-  }
+  };
 
-  async function rollback(target: DeploymentView) {
-    const ok = confirm(
-      `Switch back to the version from deployment ${target.id.slice(-6)}?\n\nThis does not undo database migrations that ran since then.`,
-    );
-    if (!ok) return;
-    const r = (await run("rollback", `/api/projects/${id}/rollback`, { targetDeployId: target.id })) as { id: string } | undefined;
-    if (r?.id) go(`#/d/${r.id}`);
-  }
-
-  if (error) return <Banner tone="bad">{error}</Banner>;
-  if (!data) return <p className="muted">Loading...</p>;
-  const p = data;
+  if (!p) return <Pending error={error} />;
   const latestLive = p.deployments.find((d) => d.status === "live");
+  const off = !!busy || p.deploying;
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>
-            {p.name} <Chip status={p.deploying ? "building" : p.status} />
-          </h1>
-          <div className="muted small mono sub">{p.workdir}</div>
-        </div>
-        <div className="actions">
-          <button className="primary" disabled={!!busy || p.deploying} onClick={deploy}>
-            {p.deploying ? "Deploying..." : "Deploy"}
-          </button>
-          <button disabled={!!busy} onClick={() => run("restart", `/api/projects/${id}/restart`)}>
-            Restart all
-          </button>
-          {p.status === "stopped" ? (
-            <button disabled={!!busy} onClick={() => run("start", `/api/projects/${id}/start`)}>
-              Start all
-            </button>
-          ) : (
-            <button
-              className="danger"
-              disabled={!!busy}
-              onClick={() => confirm(`Stop every service in ${p.name}?`) && run("stop", `/api/projects/${id}/stop`)}
-            >
-              Stop all
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="card">
-        <h2>Services</h2>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Service</th>
-                <th>Status</th>
-                <th>Image</th>
-                <th>Deploys</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {p.services.map((s) => (
-                <ServiceRow key={s.id} s={s} busy={busy} run={run} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="hint">&ldquo;Deploys&rdquo; services are rebuilt from source on each deploy. Everything else is left alone.</p>
-      </div>
-
-      <div className="card">
-        <h2>Deployments</h2>
-        {p.deployments.length === 0 ? (
-          <p className="muted">No deployments yet. Press Deploy to pull, build and replace the ticked services.</p>
+      <PageHeader title={<>{p.name} <StatusBadge status={p.deploying ? "building" : p.status} /></>} sub={<Mono>{p.workdir}</Mono>}>
+        <Button disabled={off} onClick={() => open("deploy", `/api/projects/${id}/deploy`, {})}>
+          {p.deploying ? "Deploying..." : "Deploy"}
+        </Button>
+        <Button variant="outline" disabled={!!busy} onClick={() => run("restart", `/api/projects/${id}/restart`)}>
+          Restart all
+        </Button>
+        {p.status === "stopped" ? (
+          <Button variant="outline" disabled={!!busy} onClick={() => run("start", `/api/projects/${id}/start`)}>
+            Start all
+          </Button>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Result</th>
-                  <th>What</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {p.deployments.map((d) => (
-                  <tr key={d.id}>
-                    <td>
-                      <a href={`#/d/${d.id}`}>{ago(d.startedAt)}</a>
-                    </td>
-                    <td>
-                      <Chip status={d.status} />
-                    </td>
-                    <td className="small">
-                      {d.kind === "rollback" ? "Rollback" : "Deploy"} {d.services.join(", ")}
-                      {d.commitAfter ? <span className="muted mono"> {d.commitAfter.slice(0, 8)}</span> : null}
-                      {d.error ? <div className="muted">{d.error}</div> : null}
-                    </td>
-                    <td className="row-actions">
-                      {d.kind === "deploy" && d.status === "live" && d.id !== latestLive?.id ? (
-                        <button className="small" disabled={!!busy || p.deploying} onClick={() => rollback(d)}>
-                          Roll back to this
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Confirm title={`Stop ${p.name}?`} description="Every service in this project will be stopped." action="Stop all" destructive onConfirm={() => run("stop", `/api/projects/${id}/stop`)}>
+            <Button variant="outline" className="text-destructive" disabled={!!busy}>
+              Stop all
+            </Button>
+          </Confirm>
         )}
-      </div>
+      </PageHeader>
 
-      <ProjectSettings p={p} onSaved={reload} toast={toast.show} />
-      {toast.node}
+      <div className="grid gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Services</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {["Service", "Status", "Image", "Deploys"].map((h) => (
+                    <TableHead key={h}>{h}</TableHead>
+                  ))}
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {p.services.map((s) => (
+                  <ServiceRow key={s.id} s={s} busy={busy} run={run} />
+                ))}
+              </TableBody>
+            </Table>
+            <p className="mt-3 text-xs text-muted-foreground">“Deploys” services are rebuilt from source on each deploy. Everything else is left alone.</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Deployments</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {p.deployments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No deployments yet. Press Deploy to pull, build and replace the ticked services.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {["When", "Result", "What"].map((h) => (
+                      <TableHead key={h}>{h}</TableHead>
+                    ))}
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {p.deployments.map((d) => (
+                    <TableRow key={d.id}>
+                      <TableCell>
+                        <a className="font-medium hover:underline" href={`#/d/${d.id}`}>
+                          {ago(d.startedAt)}
+                        </a>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={d.status} />
+                      </TableCell>
+                      <TableCell>
+                        {d.kind === "rollback" ? "Rollback" : "Deploy"} {d.services.join(", ")}
+                        {d.commitAfter ? <Mono> {d.commitAfter.slice(0, 8)}</Mono> : null}
+                        {d.error ? <div className="text-xs text-muted-foreground">{d.error}</div> : null}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {d.kind === "deploy" && d.status === "live" && d.id !== latestLive?.id ? (
+                          <Confirm
+                            title="Roll back?"
+                            description={`Switch back to the version from deployment ${d.id.slice(-6)}.\n\nThis does not undo database migrations that ran since then.`}
+                            action="Roll back"
+                            onConfirm={() => open("rollback", `/api/projects/${id}/rollback`, { targetDeployId: d.id })}
+                          >
+                            <Button size="sm" variant="outline" disabled={off}>
+                              Roll back to this
+                            </Button>
+                          </Confirm>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        <ProjectSettings p={p} onSaved={reload} />
+      </div>
     </>
   );
 }
 
-function ServiceRow({
-  s,
-  busy,
-  run,
-}: {
-  s: ServiceView;
-  busy: string | null;
-  run: (key: string, path: string, body?: unknown, method?: string) => Promise<unknown>;
-}) {
-  const image = s.containers[0]?.image.replace(/^docker\.io\/(library\/)?/, "") ?? "";
-  const ports = s.containers[0]?.ports.filter((p) => p.hostPort).map((p) => `${p.hostPort}`) ?? [];
+function ServiceRow({ s, busy, run }: { s: ServiceView; busy: string | null; run: Run }) {
+  const c = s.containers[0];
+  const ports = c?.ports.filter((x) => x.hostPort).map((x) => `:${x.hostPort}`) ?? [];
   const stopped = s.status === "stopped" || s.status === "missing";
+  const act = (verb: string, label: string) => (
+    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => run(`${verb}-${s.id}`, `/api/services/${s.id}/${verb}`)}>
+      {label}
+    </Button>
+  );
   return (
-    <tr>
-      <td>
-        <strong>{s.name}</strong>
-        {ports.length ? <div className="muted small mono">:{ports.join(", :")}</div> : null}
-      </td>
-      <td>
-        <Chip status={s.status} />
-      </td>
-      <td className="small mono">{image}</td>
-      <td>
-        <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontWeight: 400, marginBottom: 0 }}>
-          <input
-            type="checkbox"
-            checked={s.deployable}
-            onChange={(e) => run(`dep-${s.id}`, `/api/services/${s.id}`, { deployable: e.target.checked }, "PATCH")}
-            aria-label={`Rebuild ${s.name} on deploy`}
-          />
-        </label>
-      </td>
-      <td className="row-actions">
-        <a className="btn small" href={`#/l/${s.id}`}>
-          Logs
-        </a>
-        {stopped ? (
-          <button className="small" disabled={!!busy} onClick={() => run(`s-${s.id}`, `/api/services/${s.id}/start`)}>
-            Start
-          </button>
-        ) : (
-          <>
-            <button className="small" disabled={!!busy} onClick={() => run(`r-${s.id}`, `/api/services/${s.id}/restart`)}>
-              Restart
-            </button>
-            <button className="small danger" disabled={!!busy} onClick={() => run(`x-${s.id}`, `/api/services/${s.id}/stop`)}>
-              Stop
-            </button>
-          </>
-        )}
-      </td>
-    </tr>
+    <TableRow>
+      <TableCell>
+        <div className="font-medium">{s.name}</div>
+        {ports.length ? <Mono>{ports.join(", ")}</Mono> : null}
+      </TableCell>
+      <TableCell>
+        <StatusBadge status={s.status} />
+      </TableCell>
+      <TableCell>
+        <Mono>{c?.image.replace(/^docker\.io\/(library\/)?/, "")}</Mono>
+      </TableCell>
+      <TableCell>
+        <Checkbox checked={s.deployable} aria-label={`Rebuild ${s.name} on deploy`} onCheckedChange={(v) => run(`dep-${s.id}`, `/api/services/${s.id}`, { deployable: v === true }, "PATCH")} />
+      </TableCell>
+      <TableCell>
+        <div className="flex justify-end gap-1.5">
+          <Button size="sm" variant="ghost" asChild>
+            <a href={`#/l/${s.id}`}>Logs</a>
+          </Button>
+          {stopped ? act("start", "Start") : (
+            <>
+              {act("restart", "Restart")}
+              {act("stop", "Stop")}
+            </>
+          )}
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }
 
-function ProjectSettings({ p, onSaved, toast }: { p: ProjectView; onSaved: () => void; toast: (m: string) => void }) {
+function ProjectSettings({ p, onSaved }: { p: ProjectView; onSaved: () => void }) {
   const [backup, setBackup] = useState(p.backupCmd ?? "");
   const [gitPull, setGitPull] = useState(p.gitPull);
   const dirty = backup !== (p.backupCmd ?? "") || gitPull !== p.gitPull;
 
-  async function save() {
-    try {
-      await api(`/api/projects/${p.id}`, { backupCmd: backup, gitPull }, "PATCH");
-      toast("Saved");
-      onSaved();
-    } catch (e) {
-      toast((e as Error).message);
-    }
-  }
-  async function forget() {
-    if (!confirm(`Stop managing ${p.name}? Its containers keep running.`)) return;
-    await api(`/api/projects/${p.id}`, undefined, "DELETE");
-    go("#/");
-  }
+  const call = (fn: () => Promise<unknown>, done: () => void) => fn().then(done, err);
 
   return (
-    <div className="card">
-      <h2>Deploy settings</h2>
-      <div className="field">
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 500 }}>
-          <input type="checkbox" checked={gitPull} onChange={(e) => setGitPull(e.target.checked)} />
-          Run <code>git pull</code> in the project folder before building
-        </label>
-      </div>
-      <div className="field">
-        <label htmlFor="backup">Run before each deploy</label>
-        <input id="backup" type="text" value={backup} placeholder="Nothing" onChange={(e) => setBackup(e.target.value)} />
-        <div className="hint">If this fails, the deploy stops and nothing is changed.</div>
-      </div>
-      <div className="actions">
-        <button className="primary" disabled={!dirty} onClick={save}>
-          Save
-        </button>
-        <button className="link" onClick={forget}>
-          Stop managing this project
-        </button>
-      </div>
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Deploy settings</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <Label className="font-normal">
+          <Checkbox checked={gitPull} onCheckedChange={(v) => setGitPull(v === true)} />
+          <span>
+            Run <code className="font-mono text-xs">git pull</code> in the project folder before building
+          </span>
+        </Label>
+        <Field label="Run before each deploy" id="backup" hint="If this fails, the deploy stops and nothing is changed.">
+          <Input id="backup" value={backup} placeholder="Nothing" onChange={(e) => setBackup(e.target.value)} />
+        </Field>
+        <div className="flex items-center justify-between gap-2">
+          <Button disabled={!dirty} onClick={() => call(() => api(`/api/projects/${p.id}`, { backupCmd: backup, gitPull }, "PATCH"), () => (toast.success("Saved"), onSaved()))}>
+            Save
+          </Button>
+          <Confirm
+            title="Stop managing this project?"
+            description={`${p.name}'s containers keep running.`}
+            action="Stop managing"
+            destructive
+            onConfirm={() => call(() => api(`/api/projects/${p.id}`, undefined, "DELETE"), () => go("#/"))}
+          >
+            <Button variant="link">Stop managing this project</Button>
+          </Confirm>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
 /* ----------------------------------------------------------------- Deployment */
 
+type Line = { ts?: number; text: string };
+
 export function Deployment({ id }: { id: string }) {
-  const [lines, setLines] = useState<{ ts?: number; text: string }[]>([]);
+  const [lines, setLines] = useState<Line[]>([]);
   const [status, setStatus] = useState("queued");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -438,39 +388,30 @@ export function Deployment({ id }: { id: string }) {
     const es = new EventSource(`/api/deployments/${id}/stream`);
     es.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.type === "line") setLines((l) => [...l, { ts: m.ts, text: m.line }]);
-      else {
-        setStatus(m.status);
-        setError(m.error ?? null);
-        if (m.done) {
-          setDone(true);
-          es.close();
-        }
-      }
+      if (m.type === "line") return setLines((l) => [...l, { ts: m.ts, text: m.line }]);
+      setStatus(m.status);
+      setError(m.error ?? null);
+      if (m.done) (setDone(true), es.close());
     };
     es.onerror = () => es.close();
     return () => es.close();
   }, [id]);
 
-  const projectId = data?.projectId;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>
-            Deployment <Chip status={status} />
-          </h1>
-          <div className="muted small sub">{data ? `${data.kind === "rollback" ? "Rollback" : "Deploy"} of ${data.services.join(", ")}, started ${ago(data.startedAt)}` : ""}</div>
-        </div>
-        <div className="actions">
-          {projectId ? (
-            <a className="btn" href={`#/p/${projectId}`}>
-              Back to project
+      <PageHeader
+        title={<>Deployment <StatusBadge status={status} /></>}
+        sub={data ? `${data.kind === "rollback" ? "Rollback" : "Deploy"} of ${data.services.join(", ")}, started ${ago(data.startedAt)}` : undefined}
+      >
+        {data ? (
+          <Button variant="outline" asChild>
+            <a href={`#/p/${data.projectId}`}>
+              <ArrowLeft /> Back to project
             </a>
-          ) : null}
-        </div>
-      </div>
-      {error ? <Banner tone={status === "rolled_back" ? "warn" : "bad"}>{error}</Banner> : null}
+          </Button>
+        ) : null}
+      </PageHeader>
+      {error ? <Alert className="mb-4" variant={status === "rolled_back" ? "warning" : "destructive"}>{error}</Alert> : null}
       <LogView lines={lines} />
     </>
   );
@@ -479,7 +420,7 @@ export function Deployment({ id }: { id: string }) {
 /* ------------------------------------------------------------------- Logs */
 
 export function Logs({ id }: { id: string }) {
-  const [lines, setLines] = useState<{ text: string }[]>([]);
+  const [lines, setLines] = useState<Line[]>([]);
   const [follow, setFollow] = useState(true);
   const [note, setNote] = useState<string | null>(null);
 
@@ -487,45 +428,33 @@ export function Logs({ id }: { id: string }) {
     setLines([]);
     setNote(null);
     const es = new EventSource(`/api/services/${id}/logs?follow=${follow ? 1 : 0}&tail=300`);
-    let buf: { text: string }[] = [];
+    let buf: Line[] = [];
     const flush = setInterval(() => {
-      if (buf.length) {
-        const add = buf;
-        buf = [];
-        setLines((l) => [...l, ...add].slice(-3000));
-      }
+      if (!buf.length) return;
+      const add = buf;
+      buf = [];
+      setLines((l) => [...l, ...add].slice(-3000));
     }, 250);
     es.onmessage = (e) => buf.push({ text: e.data });
     es.addEventListener("end", (e) => {
-      const msg = (e as MessageEvent).data;
-      if (msg) setNote(msg);
+      setNote((e as MessageEvent).data || null);
       es.close();
     });
-    es.addEventListener("error", (e) => {
-      const d = (e as MessageEvent).data;
-      if (d) setNote(d);
-    });
-    return () => {
-      clearInterval(flush);
-      es.close();
-    };
+    es.addEventListener("error", (e) => (e as MessageEvent).data && setNote((e as MessageEvent).data));
+    return () => (clearInterval(flush), es.close());
   }, [id, follow]);
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Logs</h1>
-          <div className="muted small sub">Last 300 lines, then live.</div>
-        </div>
-        <div className="actions">
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontWeight: 500, marginBottom: 0 }}>
-            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow
-          </label>
-          <button onClick={() => history.back()}>Back</button>
-        </div>
-      </div>
-      {note ? <Banner>{note}</Banner> : null}
+      <PageHeader title="Logs" sub="Last 300 lines, then live.">
+        <Label className="font-normal">
+          <Checkbox checked={follow} onCheckedChange={(v) => setFollow(v === true)} /> Follow
+        </Label>
+        <Button variant="outline" onClick={() => history.back()}>
+          <ArrowLeft /> Back
+        </Button>
+      </PageHeader>
+      {note ? <Alert className="mb-4">{note}</Alert> : null}
       <LogView lines={lines} />
     </>
   );
@@ -534,9 +463,6 @@ export function Logs({ id }: { id: string }) {
 /* ------------------------------------------------------------------- Host */
 
 interface HostInfo {
-  os: string;
-  engine: string;
-  version: { client: string; server?: string; compose?: string } | null;
   checks: { id: string; label: string; status: string; detail: string; fix?: string }[];
 }
 
@@ -544,33 +470,29 @@ export function Host() {
   const { data, error, reload } = useLoad<HostInfo>(() => api("/api/host?refresh=1"));
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>This PC</h1>
-          <p className="muted sub">Is this machine ready to be a server?</p>
-        </div>
-        <div className="actions">
-          <button onClick={reload}>Check again</button>
-        </div>
-      </div>
-      {error ? <Banner tone="bad">{error}</Banner> : null}
-      {!data && !error ? <p className="muted">Checking...</p> : null}
-      {data ? (
-        <div className="card">
+      <PageHeader title="This PC" sub="Is this machine ready to be a server?">
+        <Button variant="outline" onClick={reload}>
+          <RefreshCw /> Check again
+        </Button>
+      </PageHeader>
+      {!data ? (
+        <Pending error={error} />
+      ) : (
+        <Card className="gap-0 py-0">
           {data.checks.map((c) => (
-            <div className="check" key={c.id}>
+            <div key={c.id} className="grid gap-1 border-b p-5 last:border-0 sm:grid-cols-[100px_1fr] sm:gap-4">
               <div>
-                <Chip status={c.status === "pass" ? "running" : c.status === "fail" ? "failed" : c.status === "warn" ? "warn" : "stopped"} />
+                <StatusBadge status={c.status} />
               </div>
-              <div>
+              <div className="grid gap-1 text-sm">
                 <strong>{c.label}</strong>
-                <div className="muted small">{c.detail}</div>
-                {c.fix && c.status !== "pass" ? <div className="small">{c.fix}</div> : null}
+                <span className="text-muted-foreground">{c.detail}</span>
+                {c.fix && c.status !== "pass" ? <span>{c.fix}</span> : null}
               </div>
             </div>
           ))}
-        </div>
-      ) : null}
+        </Card>
+      )}
     </>
   );
 }
