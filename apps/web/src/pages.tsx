@@ -1,4 +1,4 @@
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ago, api, useLoad, useStatusFeed, type DeploymentView, type ProjectSummary, type ProjectView, type ServiceView, type StatusSnapshot } from "@/api";
@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 const go = (hash: string) => (location.hash = hash);
@@ -19,15 +20,14 @@ const err = (e: unknown) => toast.error((e as Error).message);
 export function Dashboard() {
   const { data, error, reload } = useLoad<ProjectSummary[]>(() => api("/api/projects"));
   const [live, setLive] = useState<Record<string, StatusSnapshot>>({});
+  const [q, setQ] = useState("");
   useStatusFeed((list) => setLive(Object.fromEntries(list.map((p) => [p.id, p]))));
   if (!data) return <Pending error={error} />;
+  const shown = data.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
 
   return (
     <>
       <PageHeader title="Projects" sub="Everything Reploy manages on this PC.">
-        <Button variant="outline" size="icon" onClick={reload} aria-label="Refresh">
-          <RefreshCw />
-        </Button>
         <Button asChild>
           <a href="#/adopt">Adopt a running project</a>
         </Button>
@@ -40,8 +40,18 @@ export function Dashboard() {
           </Button>
         </Empty>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4">
-          {data.map((p) => {
+        <div className="grid gap-4">
+          <div className="flex items-center gap-2">
+            <div className="relative max-w-sm flex-1">
+              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+              <Input className="pl-9" placeholder="Filter projects..." value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <Button variant="outline" size="icon" onClick={reload} aria-label="Refresh">
+              <RefreshCw />
+            </Button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {shown.map((p) => {
             const l = live[p.id];
             return (
               <a key={p.id} href={`#/p/${p.id}`} className="group">
@@ -68,6 +78,8 @@ export function Dashboard() {
               </a>
             );
           })}
+          </div>
+          {shown.length === 0 ? <p className="text-sm text-muted-foreground">No project matches “{q}”.</p> : null}
         </div>
       )}
     </>
@@ -203,93 +215,85 @@ export function Project({ id }: { id: string }) {
         )}
       </PageHeader>
 
-      <div className="grid gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Services</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  {["Service", "Status", "Image", "Deploys"].map((h) => (
-                    <TableHead key={h}>{h}</TableHead>
-                  ))}
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {p.services.map((s) => (
-                  <ServiceRow key={s.id} s={s} busy={busy} run={run} />
-                ))}
-              </TableBody>
-            </Table>
-            <p className="mt-3 text-xs text-muted-foreground">“Deploys” services are rebuilt from source on each deploy. Everything else is left alone.</p>
-          </CardContent>
-        </Card>
+      <Tabs defaultValue="services">
+        <TabsList>
+          <TabsTrigger value="services">Services</TabsTrigger>
+          <TabsTrigger value="deployments">Deployments</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
+        </TabsList>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Deployments</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {p.deployments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No deployments yet. Press Deploy to pull, build and replace the ticked services.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {["When", "Result", "What"].map((h) => (
-                      <TableHead key={h}>{h}</TableHead>
-                    ))}
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {p.deployments.map((d) => (
-                    <TableRow key={d.id}>
-                      <TableCell>
-                        <a className="font-medium hover:underline" href={`#/d/${d.id}`}>
-                          {ago(d.startedAt)}
-                        </a>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={d.status} />
-                      </TableCell>
-                      <TableCell>
-                        {d.kind === "rollback" ? "Rollback" : "Deploy"} {d.services.join(", ")}
-                        {d.commitAfter ? <Mono> {d.commitAfter.slice(0, 8)}</Mono> : null}
-                        {d.error ? <div className="text-xs text-muted-foreground">{d.error}</div> : null}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {d.kind === "deploy" && d.status === "live" && d.id !== latestLive?.id ? (
-                          <Confirm
-                            title="Roll back?"
-                            description={`Switch back to the version from deployment ${d.id.slice(-6)}.\n\nThis does not undo database migrations that ran since then.`}
-                            action="Roll back"
-                            onConfirm={() => open("rollback", `/api/projects/${id}/rollback`, { targetDeployId: d.id })}
-                          >
-                            <Button size="sm" variant="outline" disabled={off}>
-                              Roll back to this
-                            </Button>
-                          </Confirm>
-                        ) : null}
-                      </TableCell>
+        <TabsContent value="services">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {p.services.map((s) => (
+              <ServiceCard key={s.id} s={s} busy={busy} run={run} />
+            ))}
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground">Services with “Rebuild on deploy” ticked are rebuilt from source on each deploy. Everything else is left alone.</p>
+        </TabsContent>
+
+        <TabsContent value="deployments">
+          <Card>
+            <CardContent>
+              {p.deployments.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No deployments yet. Press Deploy to pull, build and replace the ticked services.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {["When", "Result", "What"].map((h) => (
+                        <TableHead key={h}>{h}</TableHead>
+                      ))}
+                      <TableHead />
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
+                  </TableHeader>
+                  <TableBody>
+                    {p.deployments.map((d) => (
+                      <TableRow key={d.id}>
+                        <TableCell>
+                          <a className="font-medium hover:underline" href={`#/d/${d.id}`}>
+                            {ago(d.startedAt)}
+                          </a>
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={d.status} />
+                        </TableCell>
+                        <TableCell>
+                          {d.kind === "rollback" ? "Rollback" : "Deploy"} {d.services.join(", ")}
+                          {d.commitAfter ? <Mono> {d.commitAfter.slice(0, 8)}</Mono> : null}
+                          {d.error ? <div className="text-xs text-muted-foreground">{d.error}</div> : null}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {d.kind === "deploy" && d.status === "live" && d.id !== latestLive?.id ? (
+                            <Confirm
+                              title="Roll back?"
+                              description={`Switch back to the version from deployment ${d.id.slice(-6)}.\n\nThis does not undo database migrations that ran since then.`}
+                              action="Roll back"
+                              onConfirm={() => open("rollback", `/api/projects/${id}/rollback`, { targetDeployId: d.id })}
+                            >
+                              <Button size="sm" variant="outline" disabled={off}>
+                                Roll back to this
+                              </Button>
+                            </Confirm>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-        <ProjectSettings p={p} onSaved={reload} />
-      </div>
+        <TabsContent value="settings">
+          <ProjectSettings p={p} onSaved={reload} />
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
 
-function ServiceRow({ s, busy, run }: { s: ServiceView; busy: string | null; run: Run }) {
+function ServiceCard({ s, busy, run }: { s: ServiceView; busy: string | null; run: Run }) {
   const c = s.containers[0];
   const ports = c?.ports.filter((x) => x.hostPort).map((x) => `:${x.hostPort}`) ?? [];
   const stopped = s.status === "stopped" || s.status === "missing";
@@ -299,22 +303,21 @@ function ServiceRow({ s, busy, run }: { s: ServiceView; busy: string | null; run
     </Button>
   );
   return (
-    <TableRow>
-      <TableCell>
-        <div className="font-medium">{s.name}</div>
-        {ports.length ? <Mono>{ports.join(", ")}</Mono> : null}
-      </TableCell>
-      <TableCell>
+    <Card className="gap-3">
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <CardTitle className="truncate">{s.name}</CardTitle>
         <StatusBadge status={s.status} />
-      </TableCell>
-      <TableCell>
-        <Mono>{c?.image.replace(/^docker\.io\/(library\/)?/, "")}</Mono>
-      </TableCell>
-      <TableCell>
-        <Checkbox checked={s.deployable} aria-label={`Rebuild ${s.name} on deploy`} onCheckedChange={(v) => run(`dep-${s.id}`, `/api/services/${s.id}`, { deployable: v === true }, "PATCH")} />
-      </TableCell>
-      <TableCell>
-        <div className="flex justify-end gap-1.5">
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <Mono className="truncate">
+          {c?.image.replace(/^docker\.io\/(library\/)?/, "") ?? "No container"}
+          {ports.length ? ` · ${ports.join(", ")}` : ""}
+        </Mono>
+        <Label className="font-normal">
+          <Checkbox checked={s.deployable} onCheckedChange={(v) => run(`dep-${s.id}`, `/api/services/${s.id}`, { deployable: v === true }, "PATCH")} />
+          Rebuild on deploy
+        </Label>
+        <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant="ghost" asChild>
             <a href={`#/l/${s.id}`}>Logs</a>
           </Button>
@@ -325,8 +328,8 @@ function ServiceRow({ s, busy, run }: { s: ServiceView; busy: string | null; run
             </>
           )}
         </div>
-      </TableCell>
-    </TableRow>
+      </CardContent>
+    </Card>
   );
 }
 
