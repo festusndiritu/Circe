@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, setUnauthorizedHandler } from "@/api";
 import { AuthPage } from "@/auth";
 import { Logo, ThemeToggle } from "@/components/common";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
@@ -39,18 +40,28 @@ function useHash() {
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [offline, setOffline] = useState(false);
   const [, route = "", arg = ""] = useHash().replace(/^#/, "").split("/");
 
   const refresh = () =>
     api<AuthState>("/api/auth/state")
-      .then(setAuth)
-      .catch(() => setAuth({ setupRequired: false, authenticated: false, username: null }));
+      .then((a) => (setOffline(false), setAuth(a)))
+      .catch(() => setOffline(true));
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuth((a) => (a ? { ...a, authenticated: false } : a)));
     refresh();
   }, []);
 
+  if (offline)
+    return (
+      <div className="grid min-h-screen place-items-center p-6">
+        <Alert variant="destructive" className="max-w-md">
+          <p>Can't reach the Reploy server. Start it with <code className="font-mono">bun run dev</code> (port 7420).</p>
+          <Button className="mt-3" size="sm" variant="outline" onClick={refresh}>Try again</Button>
+        </Alert>
+      </div>
+    );
   if (!auth) return null;
   if (auth.setupRequired || !auth.authenticated) return <AuthPage setup={auth.setupRequired} onDone={refresh} />;
 
