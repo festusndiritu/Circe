@@ -5,11 +5,11 @@
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "dev": "bun run apps/server/src/cli.ts serve --dev",
-    "dev:web": "bun --cwd apps/web run dev",
+    "dev:web": "cd apps/web && bun run dev",
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p tsconfig.json && bun --cwd apps/web run typecheck",
+    "typecheck": "tsc --noEmit -p tsconfig.json && cd apps/web && bun run typecheck",
     "doctor": "bun run apps/server/src/cli.ts doctor",
-    "build:web": "bun --cwd apps/web run build",
+    "build:web": "cd apps/web && bun run build",
     "build": "bun run scripts/build.ts",
     "build:win": "bun run scripts/build.ts --target=bun-windows-x64"
   },
