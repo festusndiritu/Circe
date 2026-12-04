@@ -37,6 +37,17 @@ export interface ComposeTarget {
   /** Compose files, absolute or relative to workdir. Empty = compose default lookup. */
   files?: string[];
   envFile?: string;
+  /** Extra variables for the compose process, used for `${VAR}` interpolation. Never written to disk. */
+  env?: Record<string, string>;
+}
+
+export interface ContainerStats {
+  name: string;
+  cpu: number;
+  memBytes: number;
+  memLimitBytes: number;
+  net: string;
+  disk: string;
 }
 
 export interface ComposeServiceSpec {
@@ -90,6 +101,12 @@ export interface Engine {
   tagImage(source: string, target: string): Promise<void>;
   removeImage(ref: string): Promise<void>;
   listImages(refPrefix: string): Promise<ImageEntry[]>;
+  /** One-shot resource usage of running containers. */
+  stats(): Promise<ContainerStats[]>;
+  /** Run a command inside a running container. Throws on a non-zero exit. */
+  exec(container: string, cmd: string[]): Promise<string>;
+  copyFrom(container: string, source: string, dest: string): Promise<void>;
+  copyTo(container: string, source: string, dest: string): Promise<void>;
   compose: ComposeApi;
 }
 

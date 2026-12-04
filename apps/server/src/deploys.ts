@@ -51,6 +51,9 @@ export class DeployService {
     } = {},
   ) {}
 
+  /** Adds stored environment variables to a compose target. Set by the context. */
+  prepare: (p: ProjectRow) => Promise<ComposeTarget> = async (p) => targetOf(p);
+
   /** Resolves when no deployment is in flight. For tests and clean shutdown. */
   async idle() {
     while (this.running.size) await Promise.allSettled([...this.running]);
@@ -116,10 +119,14 @@ export class DeployService {
       now: this.opts.now,
     };
     try {
+      const target = await this.prepare(project);
       if (dep.kind === "deploy") {
-        await runDeploy({ deployId: dep.id, target: targetOf(project), services: dep.services, pull: project.gitPull }, deps, hooks, this.opts.deploy);
+        const r = await runDeploy({ deployId: dep.id, target, services: dep.services, pull: project.gitPull }, deps, hooks, this.opts.deploy);
+        if (r.status === "live") {
+          for (const s of this.store.listServices(project.id)) if (dep.services.includes(s.name)) this.store.updateService(s.id, { envDirty: false });
+        }
       } else {
-        await runRollback({ deployId: dep.id, target: targetOf(project), services: dep.services, targetDeployId: targetDeployId! }, deps, hooks, this.opts.deploy);
+        await runRollback({ deployId: dep.id, target, services: dep.services, targetDeployId: targetDeployId! }, deps, hooks, this.opts.deploy);
       }
     } catch (e) {
       log(`unexpected error: ${(e as Error).message}`);

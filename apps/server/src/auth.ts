@@ -72,4 +72,28 @@ export class Auth {
   logout(token: string | undefined) {
     if (token) this.store.db.query("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
   }
+
+  /** Re-check the password of a signed-in user before sensitive actions. Shares the login lockout. */
+  async verify(username: string, password: string): Promise<boolean> {
+    const u = this.store.db.query("SELECT id, pass_hash, failed, locked_until FROM users WHERE username=?").get(username) as
+      | { id: number; pass_hash: string; failed: number; locked_until: number }
+      | null;
+    if (!u || u.locked_until > this.now()) return false;
+    const ok = await Bun.password.verify(password, u.pass_hash);
+    const failed = ok ? 0 : u.failed + 1;
+    const lock = failed >= MAX_FAILS ? this.now() + LOCK_MS : 0;
+    this.store.db.query("UPDATE users SET failed=?, locked_until=? WHERE id=?").run(lock ? 0 : failed, lock, u.id);
+    return ok;
+  }
+
+  /** Sets a new password and signs out every other session. */
+  async changePassword(username: string, next: string, keepToken?: string): Promise<void> {
+    if (next.length < MIN_PASSWORD) throw new Error(`password must be at least ${MIN_PASSWORD} characters`);
+    const hash = await Bun.password.hash(next);
+    this.store.db.query("UPDATE users SET pass_hash=? WHERE username=?").run(hash, username);
+    this.store.db
+      .query("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE username=?) AND token_hash<>?")
+      .run(username, keepToken ? sha256(keepToken) : "");
+    this.store.audit(username, "auth.password");
+  }
 }

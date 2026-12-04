@@ -17,11 +17,30 @@ Nothing in the plan was dropped; items were moved, narrowed or deferred.
 | 10 | Deploy services are a **per-service tick box**, defaulting to services that have a `build:` section. | Pava's `update-pava.ps1` rebuilds `api web` only, not `caddy`. |
 | 11 | **Auth is local accounts with Argon2id, HttpOnly SameSite=Strict cookies, lockout, and an Origin check that also accepts `Sec-Fetch-Site: same-origin`, because a proxy or Cloudflare tunnel rewrites `Host`.** TOTP stays P3. | The UI binds to 127.0.0.1 by default. |
 
-## Not done yet (in plan order)
+| 12 | **Stored variables reach compose through a generated override file that holds only `${REPLOY_...}` references.** Values travel in the compose process environment. | Nothing secret is written to disk in plaintext. Running `compose` by hand will not see them. |
+| 13 | **Domains use an existing, dashboard-managed Cloudflare tunnel.** Reploy refuses to take over a route or DNS record pointing elsewhere. | Pava's live hostnames must not be overwritten. Creating the tunnel itself is still to do. |
+| 14 | **Backups are `pg_dump -Fc` files, kept N per schedule, with an optional `rclone copyto`.** Replace-restore takes a safety backup first. | Offsite retention, encryption and remote setup in the UI are still to do. |
 
-- P1 still to build: env editor and encrypted secrets storage in use (the box exists), Git source for new projects (adoption only for now), build queue across projects, container resource numbers, recovery key.
-- Everything in P2 to P5.
+## Plan coverage (section 4 of PLAN.md)
+
+| Area | Built | Still to do |
+| --- | --- | --- |
+| A Projects | Adopt, services, start/stop/restart, bulk actions | New project from compose, dependency view, volumes, limits, compose editor, scheduled jobs, shell, duplicate |
+| B Source and build | git pull, deploy, deploy one service, rollback, retention | Git source for new projects, templates, detection, build args beyond env, watch paths, queue, auto deploy, quiet hours |
+| C Environment | Per-service editor, bulk paste, runtime/build scope, encrypted, reveal with password, needs-apply hint | .env.example import, required-variable detection, shared variables, generator, export |
+| E Domains | Cloudflare API connection, per-service routes and DNS, URL check | Creating the tunnel, local HTTPS access, Access and rate-limit rules |
+| F Databases | List, link to backups | Templates, provisioning, linking, connection strings, console, import, stats |
+| G Backups | Schedules, retention, history, run now, restore (new or replace), rclone copy | Remote setup in UI, crypt, test restore, alerts, volume backups, config backup, recovery key |
+| H Monitoring | Logs with search and download, live CPU, memory, network, disk | History charts, host metrics, log rotation, uptime checks |
+| I Alerts | - | All |
+| J Host | Boot reconciler, health checks | Machine control, cleanup, update center, power events |
+| K Security | Login, lockout, audit log screen, password change | TOTP, API tokens, viewer role, webhooks |
+| L Bootstrap | Adoption | Installer, export/import, self-update, CLI deploy |
+| M UI | Sidebar layout, account card, themes, filters, breadcrumbs | Dashboard page, PWA, command palette |
 
 ## Untested on real hardware
 
 Written against documented behaviour, never run on Windows: DPAPI key store, the scheduled task, `podman` JSON field names on the remote client, `compose config --hash`, named-pipe access. `reploy spike` exists to check each of these.
+
+Also unverified: `podman stats` field names, `podman cp` and `pg_dump` through the remote client, variable
+pass-through to the compose provider, and the Cloudflare calls against a real account.

@@ -7,6 +7,7 @@ import {
   type ComposeUpOptions,
   type ContainerInfo,
   type ContainerState,
+  type ContainerStats,
   type Engine,
   type EngineEvent,
   type EngineVersion,
@@ -50,6 +51,27 @@ export function parseContainer(p: Record<string, any>): ContainerInfo {
     startedAt: typeof started === "number" ? started : Date.parse(String(started)) / 1000 || 0,
     labels: (p.Labels ?? {}) as Record<string, string>,
     ports,
+  };
+}
+
+/** "1.5GB", "20.3MiB", "512kB" -> bytes. */
+export function parseSize(s: string): number {
+  const m = /([\d.]+)\s*([kmgt]?)(i?)b/i.exec(s);
+  if (!m) return 0;
+  const pow = ["", "k", "m", "g", "t"].indexOf(m[2]!.toLowerCase());
+  return Math.round(Number(m[1]) * (m[3] ? 1024 : 1000) ** pow);
+}
+
+/** Field names differ between podman and docker style output, so accept both. */
+export function parseStats(p: Record<string, any>): ContainerStats {
+  const mem = String(p.mem_usage ?? p.MemUsage ?? "").split("/");
+  return {
+    name: String(p.name ?? p.Name ?? ""),
+    cpu: parseFloat(String(p.cpu_percent ?? p.CPUPerc ?? p.CPU ?? "0")) || 0,
+    memBytes: parseSize(mem[0] ?? ""),
+    memLimitBytes: parseSize(mem[1] ?? ""),
+    net: String(p.net_io ?? p.NetIO ?? ""),
+    disk: String(p.block_io ?? p.BlockIO ?? ""),
   };
 }
 
@@ -153,9 +175,27 @@ export class PodmanEngine implements Engine {
     return out;
   }
 
+  async stats() {
+    const r = await this.must(["stats", "--no-stream", "--format", "json"], "podman stats");
+    const arr = JSON.parse(r.stdout || "[]");
+    return (Array.isArray(arr) ? arr : []).map(parseStats);
+  }
+
+  async exec(container: string, cmd: string[]) {
+    return (await this.must(["exec", container, ...cmd], "podman exec")).stdout;
+  }
+
+  async copyFrom(container: string, source: string, dest: string) {
+    await this.must(["cp", `${container}:${source}`, dest], "podman cp");
+  }
+
+  async copyTo(container: string, source: string, dest: string) {
+    await this.must(["cp", source, `${container}:${dest}`], "podman cp");
+  }
+
   readonly compose: ComposeApi = {
     config: async (t: ComposeTarget): Promise<ComposeConfig> => {
-      const r = await run(this.bin, [...composeArgs(t), "config", "--format", "json"], { cwd: t.workdir });
+      const r = await run(this.bin, [...composeArgs(t), "config", "--format", "json"], { cwd: t.workdir, env: t.env });
       if (r.code !== 0) throw new EngineError(`compose config failed: ${r.stderr.trim()}`, r.code, r.stderr);
       try {
         return JSON.parse(r.stdout) as ComposeConfig;
@@ -167,7 +207,7 @@ export class PodmanEngine implements Engine {
     },
 
     configHashes: async (t: ComposeTarget) => {
-      const r = await run(this.bin, [...composeArgs(t), "config", "--hash", "*"], { cwd: t.workdir });
+      const r = await run(this.bin, [...composeArgs(t), "config", "--hash", "*"], { cwd: t.workdir, env: t.env });
       const out: Record<string, string> = {};
       if (r.code !== 0) return out;
       for (const line of r.stdout.split(/\r?\n/)) {
@@ -178,7 +218,7 @@ export class PodmanEngine implements Engine {
     },
 
     build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void) => {
-      const r = await run(this.bin, [...composeArgs(t), "build", ...services], { cwd: t.workdir, onLine });
+      const r = await run(this.bin, [...composeArgs(t), "build", ...services], { cwd: t.workdir, env: t.env, onLine });
       if (r.code !== 0) throw new EngineError(`compose build failed (exit ${r.code})`, r.code, r.stderr);
     },
 
@@ -188,7 +228,7 @@ export class PodmanEngine implements Engine {
       if (o.noRecreate) args.push("--no-recreate");
       if (o.noDeps) args.push("--no-deps");
       args.push(...(o.services ?? []));
-      const r = await run(this.bin, args, { cwd: t.workdir, onLine: o.onLine });
+      const r = await run(this.bin, args, { cwd: t.workdir, env: t.env, onLine: o.onLine });
       if (r.code !== 0) throw new EngineError(`compose up failed (exit ${r.code})`, r.code, r.stderr);
     },
   };

@@ -9,8 +9,8 @@ import {
 } from "@reploy/core";
 import { MIN_PASSWORD } from "./auth.ts";
 import { VERSION, type Ctx } from "./context.ts";
-import { targetOf } from "./deploys.ts";
-import { projectStatus, serviceStatus } from "./status.ts";
+import { registerFeatures } from "./features.ts";
+import { projectStatus, serviceKind, serviceStatus } from "./status.ts";
 import type { ProjectRow, ServiceRow } from "./store.ts";
 import { serveUi } from "./ui.ts";
 
@@ -28,19 +28,20 @@ async function serviceViews(ctx: Ctx, p: ProjectRow, services: ServiceRow[]) {
   const all = await ctx.containers();
   return services.map((s) => {
     const cs = findServiceContainers(all, p.name, s.name);
-    return { ...s, status: serviceStatus(cs), containers: cs.map(containerView) };
+    return { ...s, kind: serviceKind(cs[0]?.image ?? ""), status: serviceStatus(cs), containers: cs.map(containerView) };
   });
 }
 
 /** Start, stop or restart services in dependency order (reverse for stop). */
 async function act(ctx: Ctx, p: ProjectRow, services: ServiceRow[], action: "start" | "stop" | "restart") {
+  const target = await ctx.env.target(p);
   const ordered = orderByDependencies(services);
   if (action === "stop") ordered.reverse();
   for (const s of ordered) {
     const all = await ctx.containers(true);
     const names = findServiceContainers(all, p.name, s.name).map((c) => c.name);
     if (names.length === 0) {
-      if (action !== "stop") await ctx.engine.compose.up(targetOf(p), { services: [s.name], noRecreate: true });
+      if (action !== "stop") await ctx.engine.compose.up(target, { services: [s.name], noRecreate: true });
       continue;
     }
     if (action === "start") await ctx.engine.startContainers(names);
@@ -194,7 +195,7 @@ export function createApp(ctx: Ctx) {
       out.push({
         ...p,
         status: projectStatus(services.map((s) => s.status)),
-        services: services.map((s) => ({ id: s.id, name: s.name, status: s.status })),
+        services: services.map((s) => ({ id: s.id, name: s.name, status: s.status, kind: s.kind })),
         lastDeployment: ctx.store.listDeployments(p.id, 1)[0] ?? null,
       });
     }
@@ -420,6 +421,8 @@ export function createApp(ctx: Ctx) {
       }
     }),
   );
+
+  registerFeatures(app, ctx);
 
   app.get("/api/audit", (c) => c.json(ctx.store.listAudit(200)));
 

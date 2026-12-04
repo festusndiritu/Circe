@@ -1,7 +1,7 @@
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { useState, type ComponentProps, type FormEvent } from "react";
 import { api } from "@/api";
-import { Field, Logo, ThemeToggle } from "@/components/common";
+import { Field, Logo, ThemeSwitch } from "@/components/common";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -119,7 +119,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
       </div>
       <div className="relative flex items-center justify-center p-6">
         <div className="absolute right-4 top-4">
-          <ThemeToggle />
+          <ThemeSwitch compact />
         </div>
         <form onSubmit={submit} className="grid w-full max-w-sm gap-5">
           <Logo className="lg:hidden" />

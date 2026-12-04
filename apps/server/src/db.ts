@@ -77,6 +77,60 @@ const MIGRATIONS: string[] = [
     detail TEXT
   );
   `,
+  `
+  ALTER TABLE services ADD COLUMN env_dirty INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE env_vars (
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'runtime',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (service_id, key, scope)
+  );
+
+  CREATE TABLE domains (
+    id TEXT PRIMARY KEY,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    host TEXT NOT NULL,
+    path TEXT NOT NULL DEFAULT '/',
+    port INTEGER NOT NULL,
+    target TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT,
+    dns_record_id TEXT,
+    zone_id TEXT,
+    created_at INTEGER NOT NULL,
+    UNIQUE (host, path)
+  );
+
+  CREATE TABLE backup_jobs (
+    id TEXT PRIMARY KEY,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    database TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    hour INTEGER NOT NULL DEFAULT 0,
+    weekday INTEGER NOT NULL DEFAULT 0,
+    keep INTEGER NOT NULL DEFAULT 7,
+    remote TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_run INTEGER
+  );
+
+  CREATE TABLE backup_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT REFERENCES backup_jobs(id) ON DELETE SET NULL,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    database TEXT NOT NULL,
+    status TEXT NOT NULL,
+    file TEXT,
+    size INTEGER,
+    offsite TEXT,
+    error TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  `,
 ];
 
 export function openDb(path: string): Database {

@@ -1,0 +1,88 @@
+import { useState } from "react";
+import { ago, type DeploymentView } from "@/api";
+import { Blank, Confirm, Mono, SearchInput, StatusBadge } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { FilterMenu } from "@/components/ui/dropdown";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { matches, options, passes } from "@/pages/shared";
+
+type Row = DeploymentView & { projectName?: string };
+
+/** Filterable deployment history, shared by the project, service and global views. */
+export function DeploymentTable({ rows, onRollback, disabled }: { rows: Row[]; onRollback?: (id: string) => void; disabled?: boolean }) {
+  const [q, setQ] = useState("");
+  const [result, setResult] = useState<string[]>([]);
+  const [kind, setKind] = useState<string[]>([]);
+  const [project, setProject] = useState<string[]>([]);
+  const global = rows.some((r) => r.projectName);
+  const shown = rows.filter(
+    (d) => matches(q, d.projectName ?? "", d.services.join(" "), d.commitAfter ?? "", d.error ?? "") && passes(result, d.status) && passes(kind, d.kind) && passes(project, d.projectName ?? ""),
+  );
+  const latestLive = rows.find((d) => d.status === "live");
+  if (rows.length === 0) return <Blank>No deployments yet.</Blank>;
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap gap-2">
+        <SearchInput value={q} onChange={setQ} placeholder="Search service, commit or error..." />
+        {global ? <FilterMenu label="projects" options={options(rows.map((r) => r.projectName!))} selected={project} onChange={setProject} /> : null}
+        <FilterMenu label="results" options={options(rows.map((r) => r.status))} selected={result} onChange={setResult} />
+        <FilterMenu label="types" options={options(rows.map((r) => r.kind))} selected={kind} onChange={setKind} />
+      </div>
+      {shown.length === 0 ? (
+        <Blank>No deployment matches these filters.</Blank>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {["When", ...(global ? ["Project"] : []), "Result", "What"].map((h) => (
+                <TableHead key={h}>{h}</TableHead>
+              ))}
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((d) => (
+              <TableRow key={d.id}>
+                <TableCell className="whitespace-nowrap">
+                  <a className="font-medium hover:underline" href={`#/d/${d.id}`}>
+                    {ago(d.startedAt)}
+                  </a>
+                </TableCell>
+                {global ? (
+                  <TableCell>
+                    <a className="hover:underline" href={`#/p/${d.projectId}`}>
+                      {d.projectName}
+                    </a>
+                  </TableCell>
+                ) : null}
+                <TableCell>
+                  <StatusBadge status={d.status} />
+                </TableCell>
+                <TableCell>
+                  <span className="capitalize">{d.kind}</span> of {d.services.join(", ")}
+                  {d.commitAfter ? <Mono> {d.commitAfter.slice(0, 8)}</Mono> : null}
+                  {d.error ? <div className="text-xs text-muted-foreground">{d.error}</div> : null}
+                </TableCell>
+                <TableCell className="text-right">
+                  {onRollback && d.kind === "deploy" && d.status === "live" && d.id !== latestLive?.id ? (
+                    <Confirm
+                      title="Roll back?"
+                      description={`Switch back to the version from deployment ${d.id.slice(-6)}.\n\nThis does not undo database migrations that ran since then.`}
+                      action="Roll back"
+                      onConfirm={() => onRollback(d.id)}
+                    >
+                      <Button size="sm" variant="outline" disabled={disabled}>
+                        Roll back
+                      </Button>
+                    </Confirm>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </div>
+  );
+}

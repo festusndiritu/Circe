@@ -21,6 +21,7 @@ export interface ServiceRow {
   desired: "running" | "stopped";
   deployable: boolean;
   dependsOn: string[];
+  envDirty: boolean;
 }
 
 export interface DeploymentRow {
@@ -57,6 +58,7 @@ const toService = (r: any): ServiceRow => ({
   desired: r.desired,
   deployable: !!r.deployable,
   dependsOn: JSON.parse(r.depends_on),
+  envDirty: !!r.env_dirty,
 });
 
 const toDeployment = (r: any): DeploymentRow => ({
@@ -138,7 +140,8 @@ export class Store {
     const r = this.db.query("SELECT * FROM services WHERE id = ?").get(id);
     return r ? toService(r) : null;
   }
-  updateService(id: string, patch: Partial<Pick<ServiceRow, "desired" | "deployable">>) {
+  updateService(id: string, patch: Partial<Pick<ServiceRow, "desired" | "deployable" | "envDirty">>) {
+    if (patch.envDirty !== undefined) this.db.query("UPDATE services SET env_dirty=? WHERE id=?").run(patch.envDirty ? 1 : 0, id);
     if (patch.desired !== undefined) this.db.query("UPDATE services SET desired=? WHERE id=?").run(patch.desired, id);
     if (patch.deployable !== undefined) this.db.query("UPDATE services SET deployable=? WHERE id=?").run(patch.deployable ? 1 : 0, id);
   }
@@ -168,6 +171,12 @@ export class Store {
     if (patch.finished) (sets.push("finished_at=?"), vals.push(this.now()));
     if (!sets.length) return;
     this.db.query(`UPDATE deployments SET ${sets.join(",")} WHERE id=?`).run(...vals, id);
+  }
+  listAllDeployments(limit = 100): (DeploymentRow & { projectName: string })[] {
+    return this.db
+      .query("SELECT d.*, p.name AS project_name FROM deployments d JOIN projects p ON p.id = d.project_id ORDER BY d.started_at DESC, d.rowid DESC LIMIT ?")
+      .all(limit)
+      .map((r: any) => ({ ...toDeployment(r), projectName: r.project_name }));
   }
   /** Deployments left unfinished by a crash or restart can never complete. */
   failStaleDeployments() {

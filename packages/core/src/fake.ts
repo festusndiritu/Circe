@@ -174,6 +174,28 @@ export class FakeEngine implements Engine {
       .map(([ref, id]) => ({ ref, id, created: this.imageCreated.get(id) ?? 0 }));
   }
 
+  /** Commands run with exec, and the compose environment last seen, for assertions. */
+  readonly execs: string[][] = [];
+  lastTarget: ComposeTarget | null = null;
+  failExec: string | null = null;
+
+  async stats() {
+    return [...this.containers.values()]
+      .filter((c) => c.state === "running")
+      .map((c, i) => ({ name: c.name, cpu: 0.4 + i * 1.3, memBytes: (60 + i * 55) * 1024 ** 2, memLimitBytes: 8 * 1024 ** 3, net: "1.2MB / 840kB", disk: "4.1MB / 12MB" }));
+  }
+  async exec(container: string, cmd: string[]) {
+    this.execs.push([container, ...cmd]);
+    if (this.failExec) throw new EngineError(this.failExec, 1);
+    return "";
+  }
+  async copyFrom(_container: string, _source: string, dest: string) {
+    await Bun.write(dest, "fake dump\n");
+  }
+  async copyTo(container: string, source: string, dest: string) {
+    this.calls.push(`cp ${source} ${container}:${dest}`);
+  }
+
   readonly compose: ComposeApi = {
     config: async (t: ComposeTarget): Promise<ComposeConfig> => {
       const spec = this.specs.get(t.projectName);
@@ -196,6 +218,7 @@ export class FakeEngine implements Engine {
     },
 
     build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void) => {
+      this.lastTarget = t;
       this.calls.push(`build ${services.join(",")}`);
       const spec = this.specs.get(t.projectName);
       for (const name of services) {
@@ -211,6 +234,7 @@ export class FakeEngine implements Engine {
     },
 
     up: async (t: ComposeTarget, o: ComposeUpOptions = {}) => {
+      this.lastTarget = t;
       this.calls.push(`up ${(o.services ?? ["*"]).join(",")}${o.noRecreate ? " no-recreate" : ""}`);
       if (this.failUp) throw new EngineError("compose up failed (exit 1)", 1);
       const spec = this.specs.get(t.projectName);

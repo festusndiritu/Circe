@@ -3,9 +3,10 @@
 Deploy and run your apps from Git on a Windows PC, using Podman. A small control panel, one `reploy.exe`,
 no Docker Desktop. Apps keep running if Reploy stops: it is a control plane, not part of your apps.
 
-**Status: 0.1, first scaffold.** It can adopt a running compose project, start/stop/restart it, show logs,
-deploy with a pre-deploy backup hook, a health gate and automatic rollback, roll back on demand, and bring
-a project back after a reboot. See `docs/PLAN.md` for the whole plan and `docs/DECISIONS.md` for what changed.
+**Status: 0.2.** It can adopt a running compose project, start/stop/restart it, show logs and live usage,
+deploy with a pre-deploy backup hook, a health gate and automatic rollback, roll back on demand, bring
+a project back after a reboot, store encrypted environment variables, publish domains through a
+Cloudflare tunnel, and run scheduled PostgreSQL backups with restore. See `docs/PLAN.md` for the whole plan and `docs/DECISIONS.md` for what changed.
 
 ## Develop on Linux (Fedora)
 

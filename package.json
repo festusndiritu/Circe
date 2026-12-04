@@ -1,7 +1,7 @@
 {
   "name": "reploy",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "dev": "bun run apps/server/src/cli.ts serve --dev",

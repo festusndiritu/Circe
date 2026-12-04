@@ -18,3 +18,13 @@ export function projectStatus(statuses: ServiceStatus[]): ProjectStatus {
   if (statuses.every((s) => s === "stopped" || s === "missing")) return "stopped";
   return "degraded";
 }
+
+export type ServiceKind = "database" | "proxy" | "tunnel" | "app";
+
+export function serviceKind(image: string): ServiceKind {
+  const name = image.split("/").pop()!.split(":")[0]!.toLowerCase();
+  if (/^(postgres|postgis|pgvector|timescaledb|mysql|mariadb|redis|valkey|mongo)/.test(name)) return "database";
+  if (/^(caddy|nginx|traefik|haproxy)$/.test(name)) return "proxy";
+  if (/^cloudflared$/.test(name)) return "tunnel";
+  return "app";
+}

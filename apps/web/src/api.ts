@@ -81,6 +81,8 @@ export interface ServiceView {
   desired: string;
   deployable: boolean;
   dependsOn: string[];
+  kind: ServiceKind;
+  envDirty: boolean;
   status: string;
   containers: ContainerView[];
 }
@@ -118,7 +120,8 @@ export interface ProjectSummary {
   name: string;
   workdir: string;
   status: string;
-  services: { id: string; name: string; status: string }[];
+  services: { id: string; name: string; status: string; kind: ServiceKind }[];
+  createdAt: number;
   lastDeployment: DeploymentView | null;
 }
 
@@ -129,4 +132,60 @@ export function ago(ms: number | null | undefined): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
+}
+
+export type ServiceKind = "database" | "proxy" | "tunnel" | "app";
+
+export interface Domain {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  projectId: string;
+  projectName: string;
+  host: string;
+  path: string;
+  port: number;
+  target: string;
+  status: "pending" | "synced" | "error";
+  error: string | null;
+}
+
+export interface BackupJob {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  projectId: string;
+  projectName: string;
+  database: string;
+  schedule: "manual" | "hourly" | "daily" | "weekly";
+  hour: number;
+  weekday: number;
+  keep: number;
+  remote: string | null;
+  enabled: boolean;
+  nextRun: number | null;
+}
+
+export interface BackupRun {
+  id: string;
+  jobId: string | null;
+  serviceId: string;
+  serviceName: string;
+  projectId: string;
+  projectName: string;
+  database: string;
+  status: "running" | "ok" | "failed";
+  file: string | null;
+  size: number | null;
+  offsite: string | null;
+  error: string | null;
+  startedAt: number;
+}
+
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) (n /= 1024), i++;
+  return `${n.toFixed(i && n < 10 ? 1 : 0)} ${u[i]}`;
 }

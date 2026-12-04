@@ -12,7 +12,7 @@ import {
 } from "@reploy/core";
 import { createApp } from "./app.ts";
 import { VERSION, buildCtx, type Config } from "./context.ts";
-import { DeployService, targetOf } from "./deploys.ts";
+import { DeployService } from "./deploys.ts";
 import { demoEngine } from "./demo.ts";
 import { initLogger, log } from "./logger.ts";
 
@@ -176,17 +176,24 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
   // Bring projects back after a boot. Apps keep running without us; this only repairs gaps.
   if (!flags.has("no-reconcile") && !fake) {
     void (async () => {
-      const desired: DesiredProject[] = ctx.store.listProjects().map((p) => ({
-        target: targetOf(p),
-        desired: p.desired,
-        services: ctx.store.listServices(p.id).map((s) => ({ name: s.name, desired: s.desired })),
-      }));
+      const desired: DesiredProject[] = [];
+      for (const p of ctx.store.listProjects()) {
+        try {
+          const services = ctx.store.listServices(p.id).map((s) => ({ name: s.name, desired: s.desired }));
+          desired.push({ target: await ctx.env.target(p), desired: p.desired, services });
+        } catch (e) {
+          log(`reconcile: skipping ${p.name}: ${(e as Error).message}`);
+        }
+      }
       if (desired.length === 0) return;
       const r = await reconcile(engine, desired, { ensureEngine: () => platform.ensureEngine(), log });
       log(r.engineReady ? `reconcile done: ${r.actions.length} action(s), ${r.errors.length} error(s)` : "reconcile: engine did not come up");
       for (const e of r.errors) log(`reconcile error: ${e}`);
     })();
   }
+
+  // Scheduled backups. A missed run (PC off) is picked up on the next tick.
+  setInterval(() => void ctx.backups.tick().catch((e) => log(`backup scheduler: ${(e as Error).message}`)), 60_000);
 
   const stop = () => {
     log("shutting down (your apps keep running)");
