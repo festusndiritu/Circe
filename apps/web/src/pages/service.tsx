@@ -5,6 +5,7 @@ import { ago, api, bytes, took, useLoad, useQueue, type BackupJob, type BackupRu
 import { RestoreDialog, JobDialog, JobList, RunHistory } from "@/components/backups";
 import { useDirtyFlag } from "@/lib/dirty";
 import { AreaChart, Blank, Confirm, CopyButton, Dot, Field, IconButton, LOG_LEVELS, LogView, Mono, PasswordPrompt, Pending, SearchInput, Section, ServiceIcon, levelOf, type LogLevel } from "@/components/common";
+import { Patches, Previews, Schedules, VolumeBackups } from "@/components/extras";
 import { DeploymentDialog } from "@/components/deployments";
 import { AddDomain, DomainCard } from "@/components/domains";
 import { useCrumbs } from "@/components/shell";
@@ -43,6 +44,9 @@ export function Service({ projectId, id, tab }: { projectId: string; id: string;
     ["general", "General"],
     ["environment", "Environment"],
     ...(web ? [["domains", "Domains"] as [string, string], ["deployments", "Deployments"] as [string, string]] : []),
+    ...(web && s.spec?.source === "git" ? ([["patches", "Patches"]] as [string, string][]) : []),
+    ...(web && s.spec?.github && !s.spec.previewOf ? ([["previews", "Preview Deployments"]] as [string, string][]) : []),
+    ...(web || db ? ([["schedules", "Schedules"], ["volumes", "Volume Backups"]] as [string, string][]) : []),
     ["logs", "Logs"],
     ["monitoring", "Monitoring"],
     ...(db ? [["backups", "Backups"] as [string, string]] : []),
@@ -96,6 +100,10 @@ export function Service({ projectId, id, tab }: { projectId: string; id: string;
         {current === "environment" ? <Environment s={s} /> : null}
         {current === "domains" ? <ServiceDomains s={s} /> : null}
         {current === "deployments" ? <ServiceDeployments p={p} s={s} off={off} deploy={deploy} onChanged={reload} /> : null}
+        {current === "patches" ? <Patches s={s} /> : null}
+        {current === "previews" ? <Previews s={s} /> : null}
+        {current === "schedules" ? <Schedules s={s} /> : null}
+        {current === "volumes" ? <VolumeBackups s={s} /> : null}
         {current === "logs" ? <Logs s={s} /> : null}
         {current === "monitoring" ? <ServiceStats id={s.id} /> : null}
         {current === "backups" ? <ServiceBackups s={s} /> : null}
