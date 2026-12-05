@@ -24,18 +24,33 @@ export interface GitSource {
   keyFile?: string;
   submodules?: boolean;
   signal?: AbortSignal;
+  /** An HTTPS access token (GitHub). Sent as a header for this one command; it is never written into the repository's config. */
+  token?: string;
 }
 
 export interface GitProvider {
   pull(dir: string, signal?: AbortSignal): Promise<{ before: string; after: string }>;
   /** Clone `src` into `dir`, or bring an existing clone to the tip of the branch. */
   sync?(dir: string, src: GitSource): Promise<{ before: string; after: string; title: string }>;
+  /** The commit a branch points to on the remote, without cloning. Used to notice new pushes. */
+  head?(src: GitSource): Promise<string>;
+}
+
+/** Environment that makes git authenticate to github.com over HTTPS with a token, and to nothing else. */
+export function gitEnv(src: Pick<GitSource, "keyFile" | "token">): Record<string, string> {
+  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: "0" };
+  if (src.keyFile) env.GIT_SSH_COMMAND = `ssh -i "${src.keyFile}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`;
+  if (src.token) {
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = "http.https://github.com/.extraheader";
+    env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${src.token}`).toString("base64")}`;
+  }
+  return env;
 }
 
 export class GitCli implements GitProvider {
   async sync(dir: string, src: GitSource) {
-    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: "0" };
-    if (src.keyFile) env.GIT_SSH_COMMAND = `ssh -i "${src.keyFile}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`;
+    const env = gitEnv(src);
     const git = async (args: string[], what: string) => {
       const r = await run("git", args, { env, timeoutMs: 10 * 60_000, signal: src.signal });
       if (r.code !== 0) throw new Error(`${what} failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
@@ -56,6 +71,14 @@ export class GitCli implements GitProvider {
     const after = await git(["-C", dir, "rev-parse", "HEAD"], "git rev-parse");
     const title = await git(["-C", dir, "log", "-1", "--format=%s"], "git log");
     return { before, after, title };
+  }
+
+  async head(src: GitSource) {
+    const r = await run("git", ["ls-remote", src.url, `refs/heads/${src.branch}`], { env: gitEnv(src), timeoutMs: 60_000, signal: src.signal });
+    if (r.code !== 0) throw new Error(`git ls-remote failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
+    const sha = r.stdout.trim().split(/\s+/)[0];
+    if (!sha) throw new Error(`branch ${src.branch} was not found on the remote`);
+    return sha;
   }
 
   async pull(dir: string, signal?: AbortSignal) {

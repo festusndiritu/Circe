@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
-import { Activity, Box, Check, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, House, KeyRound, Layers, LogOut, Menu, PanelLeft, Rocket, Search, Server, UserRound, X } from "lucide-react";
+import { GitBranch, Activity, Box, Check, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, House, KeyRound, Layers, LogOut, Menu, PanelLeft, Rocket, Search, Server, UserRound, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Logo, ThemeSwitch } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ const NAV = [
       { to: "host", label: "This PC", icon: Server },
       { to: "profile", label: "Profile", icon: UserRound },
       { to: "audit", label: "Audit Logs", icon: ClipboardList },
+      { to: "github", label: "Git Providers", icon: GitBranch },
       { to: "ssh-keys", label: "SSH Keys", icon: KeyRound },
     ],
   },

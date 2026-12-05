@@ -42,7 +42,7 @@ describe("build queue", () => {
     engine.buildGate = () => new Promise<void>((r) => (release = r));
     const d1 = ctx.deploys.start(a, { kind: "deploy" });
     const d2 = ctx.deploys.start(b, { kind: "deploy" });
-    await tick();
+    await until(() => !!release);
     expect(ctx.deploys.queue().map((q) => [q.projectName, q.state, q.position])).toEqual([["alpha", "building", 0], ["beta", "queued", 1]]);
     expect(ctx.store.getDeployment(d2.id)!.status).toBe("queued");
     engine.buildGate = null;
@@ -85,6 +85,7 @@ describe("build queue", () => {
     engine.buildGate = () => new Promise<void>(() => {}); // never finishes by itself
     const d1 = ctx.deploys.start(a, { kind: "deploy" });
     const d2 = ctx.deploys.start(b, { kind: "deploy" });
+    await tick();
     await tick();
     expect(ctx.deploys.cancel(d1.id)).toEqual({ ok: true });
     engine.buildGate = null;

@@ -205,6 +205,9 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
   // Scheduled backups. A missed run (PC off) is picked up on the next tick.
   setInterval(() => void ctx.backups.tick().catch((e) => log(`backup scheduler: ${(e as Error).message}`)), 60_000);
 
+  // New commits on branches of services with auto deploy on. Asks the remote, so nothing needs to be exposed.
+  if (!fake) setInterval(() => void ctx.autodeploy.check().catch((e) => log(`autodeploy: ${(e as Error).message}`)), 2 * 60_000);
+
   const stop = () => {
     log("shutting down (your apps keep running)");
     server.stop();

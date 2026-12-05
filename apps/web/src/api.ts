@@ -121,6 +121,7 @@ export interface ServiceSpec {
   branch?: string;
   buildPath?: string;
   sshKeyId?: string | null;
+  github?: boolean;
   watchPaths?: string[];
   submodules?: boolean;
   port?: number;

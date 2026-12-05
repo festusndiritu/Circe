@@ -11,6 +11,8 @@ export interface ServiceSpec {
   /** Folder inside the repository that holds the Dockerfile. */
   buildPath?: string;
   sshKeyId?: string | null;
+  /** The repository comes from the connected GitHub account: clone and check with its token. */
+  github?: boolean;
   watchPaths?: string[];
   submodules?: boolean;
   /** Port the app listens on. Used as the default when adding a domain. */

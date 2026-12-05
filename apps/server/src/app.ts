@@ -14,6 +14,8 @@ import {
 import { MIN_PASSWORD } from "./auth.ts";
 import { VERSION, type Ctx } from "./context.ts";
 import { registerFeatures } from "./features.ts";
+import { registerGithub } from "./github-routes.ts";
+import { REPO_NAME } from "./github.ts";
 import { dbEngine, projectStatus, serviceKind, serviceStatus } from "./status.ts";
 import type { ProjectRow, ServiceRow, ServiceSpec } from "./store.ts";
 import { serveUi } from "./ui.ts";
@@ -367,9 +369,15 @@ export function createApp(ctx: Ctx) {
       if (!IMAGE.test(image)) return bad(c, 400, "enter an image such as nginx:1.27");
       spec = { kind: "app", source: "docker", image, port: Number(b.port) || undefined };
     } else {
-      const repo = String(b.repo ?? "").trim();
+      let repo = String(b.repo ?? "").trim();
+      const github = b.source === "github";
+      if (github) {
+        if (!REPO_NAME.test(repo)) return bad(c, 400, "choose a repository such as owner/app");
+        if (!ctx.github.settings().connected) return bad(c, 409, "connect GitHub first under Git Providers");
+        repo = `https://github.com/${repo}.git`;
+      }
       if (!GIT_URL.test(repo)) return bad(c, 400, "enter a repository URL such as https://github.com/you/app.git");
-      spec = { kind: "app", source: "git", repo, branch: String(b.branch ?? "").trim() || "main", buildPath: String(b.buildPath ?? "").trim().replace(/^\/+/, "") || ".", sshKeyId: b.sshKeyId ? String(b.sshKeyId) : null, port: Number(b.port) || undefined, watchPaths: [], submodules: false };
+      spec = { kind: "app", source: "git", github: github || undefined, repo, branch: String(b.branch ?? "").trim() || "main", buildPath: String(b.buildPath ?? "").trim().replace(/^\/+/, "") || ".", sshKeyId: b.sshKeyId ? String(b.sshKeyId) : null, port: Number(b.port) || undefined, watchPaths: [], submodules: false };
       if (spec.buildPath!.split(/[\\/]/).includes("..")) return bad(c, 400, "the build path must stay inside the repository");
     }
     const s = ctx.store.createService({ projectId: p.id, environmentId: env.id, name, spec, deployable: true });
@@ -437,6 +445,7 @@ export function createApp(ctx: Ctx) {
         if (buildPath.split(/[\\/]/).includes("..")) return bad(c, 400, "the build path must stay inside the repository");
         Object.assign(sp, {
           source: "git",
+          github: repo.startsWith("https://github.com/") && !src.sshKeyId ? (sp.github ?? false) : false,
           repo,
           branch: String(src.branch ?? "").trim() || "main",
           buildPath,
@@ -640,6 +649,7 @@ export function createApp(ctx: Ctx) {
   );
 
   registerFeatures(app, ctx);
+  registerGithub(app, ctx);
 
   app.get("/api/audit", (c) => c.json(ctx.store.listAudit(Math.min(Number(c.req.query("limit")) || 200, 1000))));
 

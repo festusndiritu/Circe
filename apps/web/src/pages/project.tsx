@@ -338,18 +338,21 @@ const ENGINES: { value: DbEngine; label: string; version: string }[] = [
 function CreateService({ p, env, onClose }: { p: ProjectView; env: Environment; onClose: () => void }) {
   const keys = useLoad<{ id: string; name: string }[]>(() => api("/api/ssh-keys"));
   const [type, setType] = useState<"app" | "database">("app");
-  const [source, setSource] = useState<"git" | "docker">("git");
+  const [source, setSource] = useState<"github" | "git" | "docker">("github");
   const [f, setF] = useState({ name: "", repo: "", branch: "main", buildPath: ".", sshKeyId: "", port: "", image: "", engine: "postgres" as DbEngine, version: "", dbName: "", dbUser: "" });
+  const gh = useLoad<{ connected: boolean; login: string }>(() => api("/api/github"));
+  const repos = useLoad<{ fullName: string; private: boolean; defaultBranch: string }[]>(() => (gh.data?.connected ? api("/api/github/repos") : Promise.resolve([])), [gh.data?.connected]);
+  const branches = useLoad<string[]>(() => (source === "github" && f.repo ? api(`/api/github/branches?repo=${encodeURIComponent(f.repo)}`) : Promise.resolve([])), [source, f.repo]);
   const [environmentId, setEnvironmentId] = useState(env.id);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const input = (k: keyof typeof f, extra: object = {}) => ({ id: `cs-${k}`, value: f[k], onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value } as Partial<typeof f>), ...extra });
-  const ready = f.name.trim() && (type === "database" || (source === "git" ? f.repo.trim() : f.image.trim()));
+  const ready = f.name.trim() && (type === "database" || (source === "docker" ? f.image.trim() : f.repo.trim()));
 
   async function create() {
     setBusy(true);
     try {
-      const body = { type, name: f.name, environmentId, ...(type === "database" ? { engine: f.engine, version: f.version, dbName: f.dbName, dbUser: f.dbUser } : source === "git" ? { source, repo: f.repo, branch: f.branch, buildPath: f.buildPath, sshKeyId: f.sshKeyId || undefined, port: Number(f.port) || undefined } : { source, image: f.image, port: Number(f.port) || undefined }) };
+      const body = { type, name: f.name, environmentId, ...(type === "database" ? { engine: f.engine, version: f.version, dbName: f.dbName, dbUser: f.dbUser } : source !== "docker" ? { source, repo: f.repo, branch: f.branch, buildPath: f.buildPath, sshKeyId: f.sshKeyId || undefined, port: Number(f.port) || undefined } : { source, image: f.image, port: Number(f.port) || undefined }) };
       const r = await api<{ id: string }>(`/api/projects/${p.id}/services`, body);
       toast.success("Service created. Deploy it to start it.");
       go(`#/s/${p.id}/${r.id}`);
@@ -383,11 +386,32 @@ function CreateService({ p, env, onClose }: { p: ProjectView; env: Environment; 
         <>
           <Tabs value={source} onValueChange={(v) => setSource(v as typeof source)}>
             <TabsList>
-              <TabsTrigger value="git">Git repository</TabsTrigger>
+              <TabsTrigger value="github">GitHub</TabsTrigger>
+              <TabsTrigger value="git">Git URL</TabsTrigger>
               <TabsTrigger value="docker">Docker image</TabsTrigger>
             </TabsList>
           </Tabs>
-          {source === "git" ? (
+          {source === "github" ? (
+            gh.data && !gh.data.connected ? (
+              <p className="rounded-lg border bg-muted/40 p-4 text-sm">
+                GitHub is not connected yet. <a className="font-medium underline" href="#/github">Connect it under Git Providers</a>, or use the Git URL tab for a public repository.
+              </p>
+            ) : (
+              <>
+                <Field label="Repository" id="cs-repo" hint={gh.data ? `Signed in as ${gh.data.login}.` : undefined}>
+                  <Select id="cs-repo" value={f.repo} onChange={(v) => set({ repo: v, branch: repos.data?.find((r) => r.fullName === v)?.defaultBranch ?? "main" })} placeholder={repos.data ? "Choose a repository" : "Loading..."} options={(repos.data ?? []).map((r) => ({ value: r.fullName, label: r.private ? `${r.fullName} (private)` : r.fullName }))} />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Branch" id="cs-branch">
+                    <Select id="cs-branch" value={f.branch} onChange={(v) => set({ branch: v })} placeholder="main" options={(branches.data?.length ? branches.data : [f.branch]).map((b) => ({ value: b, label: b }))} />
+                  </Field>
+                  <Field label="Build path" id="cs-path" hint="Folder with the Dockerfile.">
+                    <Input {...input("buildPath")} />
+                  </Field>
+                </div>
+              </>
+            )
+          ) : source === "git" ? (
             <>
               <Field label="Repository URL" id="cs-repo">
                 <Input {...input("repo")} autoComplete="off" placeholder="https://github.com/you/shop.git" />

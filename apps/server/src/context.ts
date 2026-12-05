@@ -2,6 +2,8 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LEGACY, preferExisting, runDoctor, type Check, type ContainerInfo, type Engine, type Platform, type SecretBox } from "@circe/core";
 import { Auth } from "./auth.ts";
+import { AutoDeploy } from "./autodeploy.ts";
+import { GitHub } from "./github.ts";
 import { Backups } from "./backups.ts";
 import { Cloudflare, type Fetch } from "./cloudflare.ts";
 import { DeployService } from "./deploys.ts";
@@ -30,6 +32,8 @@ export interface Ctx {
   env: EnvStore;
   backups: Backups;
   cloudflare: Cloudflare;
+  github: GitHub;
+  autodeploy: AutoDeploy;
   metrics: Metrics;
   containers(force?: boolean): Promise<ContainerInfo[]>;
   hostChecks(force?: boolean): Promise<Check[]>;
@@ -44,6 +48,7 @@ export function buildCtx(o: {
   deployService?: (store: Store, engine: Engine) => DeployService;
   fetch?: Fetch;
   rclone?: (args: string[]) => Promise<void>;
+  git?: import("@circe/core").GitProvider;
 }): Ctx {
   const db = openDb(o.dbPath ?? preferExisting(o.cfg.dataDir, "circe.db", `${LEGACY.slug}.db`));
   const store = new Store(db);
@@ -55,6 +60,8 @@ export function buildCtx(o: {
   const backups = new Backups(store, o.engine, o.cfg.dataDir, o.rclone);
   backups.failStale();
   const cloudflare = new Cloudflare(store, o.box, o.fetch);
+  const github = new GitHub(store, o.box, o.fetch);
+  deploys.githubToken = () => github.token();
   const metrics = new Metrics(o.engine, o.cfg.dataDir);
   deploys.keyFile = async (id) => {
     const row = store.db.query("SELECT private_key AS k FROM ssh_keys WHERE id=?").get(id) as { k: string } | null;
@@ -65,6 +72,8 @@ export function buildCtx(o: {
     await writeFile(file, (await o.box.open(row.k)).replace(/\r?\n/g, "\n").replace(/\n?$/, "\n"), { mode: 0o600 });
     return { file, done: () => rm(file, { force: true }) };
   };
+
+  const autodeploy = new AutoDeploy(store, deploys, { git: o.git, githubToken: () => github.token(), keyFile: (id) => deploys.keyFile(id) });
 
   let cache: { at: number; value: ContainerInfo[] } | null = null;
   let inflight: Promise<ContainerInfo[]> | null = null;
@@ -81,6 +90,8 @@ export function buildCtx(o: {
     env,
     backups,
     cloudflare,
+    github,
+    autodeploy,
     metrics,
     async containers(force = false) {
       if (!force && cache && Date.now() - cache.at < 2_000) return cache.value;

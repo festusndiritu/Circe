@@ -5,6 +5,7 @@ import { Shell } from "@/components/shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
+import { GitProviders } from "@/pages/github";
 import { AuditLogs, Containers, Deployments, Domains, Host, Monitoring, Profile, SshKeys } from "@/pages/system";
 import { Adopt, Deployment, Home, Projects } from "@/pages/projects";
 import { Project } from "@/pages/project";
@@ -33,6 +34,7 @@ const ROUTES: Record<string, (arg: string, sub: string, tab: string) => ReactNod
   profile: () => <Profile />,
   audit: () => <AuditLogs />,
   "ssh-keys": () => <SshKeys />,
+  github: () => <GitProviders />,
 };
 
 function useHash() {

@@ -83,6 +83,9 @@ export class DeployService {
   /** Adds stored environment variables to a compose target. Set by the context. */
   prepare: (p: ProjectRow) => Promise<ComposeTarget> = async (p) => targetOf(p);
 
+  /** The connected GitHub account's token, if any. Set by the context. */
+  githubToken: () => Promise<string | null> = async () => null;
+
   /** Private key file for a stored SSH key, and how to delete it again. Set by the context. */
   keyFile: (id: string) => Promise<{ file: string; done: () => Promise<void> } | null> = async () => null;
 
@@ -218,7 +221,9 @@ export class DeployService {
       const key = spec.sshKeyId ? await this.keyFile(spec.sshKeyId) : null;
       try {
         log(`${s.name}: fetching ${spec.repo} (${spec.branch || "main"})`);
-        const r = await git.sync(dir, { url: spec.repo, branch: spec.branch || "main", keyFile: key?.file, submodules: spec.submodules, signal });
+        const token = spec.github ? ((await this.githubToken()) ?? undefined) : undefined;
+        if (spec.github && !token) throw new Error("GitHub is not connected any more. Connect it again under Git Providers.");
+        const r = await git.sync(dir, { url: spec.repo, branch: spec.branch || "main", keyFile: key?.file, submodules: spec.submodules, signal, token });
         log(r.before === r.after ? `${s.name}: already at ${r.after.slice(0, 8)}` : `${s.name}: ${r.before ? r.before.slice(0, 8) + " -> " : ""}${r.after.slice(0, 8)}  ${r.title}`);
         first ??= r;
       } finally {
