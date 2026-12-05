@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, setUnauthorizedHandler } from "@/api";
 import { AuthPage } from "@/auth";
 import { Shell } from "@/components/shell";
@@ -9,6 +9,7 @@ import { AuditLogs, Containers, Deployments, Domains, Host, Monitoring, Profile,
 import { Adopt, Deployment, Home, Projects } from "@/pages/projects";
 import { Project } from "@/pages/project";
 import { Service } from "@/pages/service";
+import { holdHashChange, installLeaveGuards } from "@/lib/dirty";
 
 interface AuthState {
   setupRequired: boolean;
@@ -36,8 +37,15 @@ const ROUTES: Record<string, (arg: string, sub: string, tab: string) => ReactNod
 
 function useHash() {
   const [h, setH] = useState(location.hash);
+  const last = useRef(location.hash);
+  useEffect(() => installLeaveGuards(), []);
   useEffect(() => {
-    const f = () => setH(location.hash);
+    const f = () => {
+      // With unsaved changes the move is held, the address is put back, and the shell asks what to do.
+      if (holdHashChange(location.hash, last.current)) return;
+      last.current = location.hash;
+      setH(location.hash);
+    };
     addEventListener("hashchange", f);
     return () => removeEventListener("hashchange", f);
   }, []);

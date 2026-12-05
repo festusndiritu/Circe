@@ -3,17 +3,18 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ago, api, useLoad, useStatusFeed, type DbEngine, type Environment, type ProjectSummary, type ProjectView, type ServiceView } from "@/api";
 import { Alert } from "@/components/ui/alert";
-import { Blank, Confirm, Field, IconButton, Pending, SearchInput, ServiceIcon, Dot } from "@/components/common";
+import { Blank, Confirm, Field, IconButton, PasswordPrompt, Pending, SearchInput, ServiceIcon, Dot } from "@/components/common";
 import { useCrumbs } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormDialog } from "@/components/ui/dialog";
+import { FormPanel } from "@/components/ui/panel";
 import { DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, FilterMenu, Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useDirtyFlag } from "@/lib/dirty";
 import { err, go, matches, options, passes } from "./shared";
 
 /** Load a project and keep it fresh from the live status feed. Also runs actions against it. */
@@ -260,7 +261,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project: ProjectS
     }
   }
   return (
-    <FormDialog
+    <FormPanel
       open
       onClose={onClose}
       title={project ? `Settings for ${project.name}` : "Create Project"}
@@ -301,7 +302,7 @@ export function ProjectDialog({ project, onClose, onSaved }: { project: ProjectS
           ) : null}
         </>
       ) : null}
-    </FormDialog>
+    </FormPanel>
   );
 }
 
@@ -359,7 +360,7 @@ function CreateService({ p, env, onClose }: { p: ProjectView; env: Environment; 
   }
 
   return (
-    <FormDialog open onClose={onClose} title="Create Service" description={`Added to ${p.name} / ${env.name}.`} submit="Create" busy={busy} disabled={!ready} onSubmit={create}>
+    <FormPanel open onClose={onClose} title="Create Service" description={`Added to ${p.name} / ${env.name}.`} submit="Create" busy={busy} disabled={!ready} onSubmit={create}>
       <Tabs value={type} onValueChange={(v) => setType(v as typeof type)}>
         <TabsList className="w-full">
           <TabsTrigger className="flex-1" value="app">
@@ -435,7 +436,7 @@ function CreateService({ p, env, onClose }: { p: ProjectView; env: Environment; 
           <p className="text-xs text-muted-foreground">A strong password is generated. You can see it, behind your password, on the service's General tab.</p>
         </>
       )}
-    </FormDialog>
+    </FormPanel>
   );
 }
 
@@ -457,19 +458,18 @@ export function EnvEditor({ owner, scope, onSaved, hint }: { owner: EnvOwner; sc
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
   const [asking, setAsking] = useState(false);
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => setText(null), [base, q]);
   const dirty = text !== null && text.trim() !== saved.trim();
+  useDirtyFlag(dirty);
 
-  async function reveal() {
+  async function reveal(password: string) {
     setBusy(true);
     try {
       const r = await api<{ text: string }>(`${base}/text${q}`, { password });
       setText(r.text);
       setSaved(r.text);
       setAsking(false);
-      setPassword("");
     } catch (e) {
       err(e);
     }
@@ -511,20 +511,16 @@ export function EnvEditor({ owner, scope, onSaved, hint }: { owner: EnvOwner; sc
       <Button className="justify-self-end" disabled={!dirty || busy} onClick={save}>
         Save
       </Button>
-      <FormDialog open={asking} onClose={() => (setAsking(false), setPassword(""))} title="Show variables" description="Enter your password to show and edit these values." submit="Show" busy={busy} disabled={!password} onSubmit={reveal}>
-        <Field label="Password" id="env-pw">
-          <Input id="env-pw" type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-      </FormDialog>
+      {asking ? <PasswordPrompt title="Show variables" description="Enter your password to show and edit these values." busy={busy} onSubmit={reveal} onCancel={() => setAsking(false)} /> : null}
     </div>
   );
 }
 
 function VariablesDialog({ env, onClose, onSaved }: { env: Environment; onClose: () => void; onSaved: () => void }) {
   return (
-    <FormDialog open onClose={onClose} title={`Project Environment: ${env.name}`} description="Variables every service in this environment receives. A service's own variable with the same name wins." submit="Done" onSubmit={onClose}>
+    <FormPanel open onClose={onClose} title={`Project Environment: ${env.name}`} description="Variables every service in this environment receives. A service's own variable with the same name wins." submit="Done" onSubmit={onClose}>
       <Alert>Services pick up changes when their container is recreated: use Recreate container on the service's Environment tab, or deploy it.</Alert>
       <EnvEditor owner={{ environment: env.id }} onSaved={onSaved} />
-    </FormDialog>
+    </FormPanel>
   );
 }

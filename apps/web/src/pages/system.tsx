@@ -10,11 +10,12 @@ import { useCrumbs } from "@/components/shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { FormDialog } from "@/components/ui/dialog";
+import { FormPanel } from "@/components/ui/panel";
 import { FilterMenu, Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMonitoring } from "./service";
+import { useDirtyFlag } from "@/lib/dirty";
 import { err, matches, options, passes } from "./shared";
 
 export function Deployments() {
@@ -64,7 +65,7 @@ function CloudflareDialog({ info, onClose, onSaved }: { info: CloudflareInfo; on
     }
   }
   return (
-    <FormDialog open onClose={onClose} title="Connect Cloudflare" description="Use a token limited to Cloudflare Tunnel: Edit, Zone: Read and DNS: Edit. The tunnel must be one managed from the dashboard." submit="Save" busy={busy} disabled={!f.accountId || !f.tunnelId || (!info.hasToken && !f.token)} onSubmit={save}>
+    <FormPanel open onClose={onClose} title="Connect Cloudflare" description="Use a token limited to Cloudflare Tunnel: Edit, Zone: Read and DNS: Edit. The tunnel must be one managed from the dashboard." submit="Save" busy={busy} disabled={!f.accountId || !f.tunnelId || (!info.hasToken && !f.token)} onSubmit={save}>
       <Field label="Account ID" id="cf-accountId">
         <Input {...field("accountId")} autoComplete="off" />
       </Field>
@@ -74,7 +75,7 @@ function CloudflareDialog({ info, onClose, onSaved }: { info: CloudflareInfo; on
       <Field label="API token" id="cf-token" hint={info.hasToken ? "A token is stored. Leave empty to keep it." : "Stored encrypted."}>
         <Input {...field("token")} type="password" autoComplete="off" />
       </Field>
-    </FormDialog>
+    </FormPanel>
   );
 }
 
@@ -396,6 +397,7 @@ export function Profile() {
   const { data, error } = useLoad<{ username: string; createdAt: number }>(() => api("/api/account"));
   const [f, setF] = useState({ current: "", next: "", again: "" });
   const [busy, setBusy] = useState(false);
+  useDirtyFlag(!!(f.current || f.next || f.again));
   useCrumbs([{ label: "Profile" }]);
   if (!data) return <Pending error={error} />;
   const field = (k: keyof typeof f, autoComplete: string) => ({ id: `pw-${k}`, type: "password", autoComplete, value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
@@ -560,14 +562,14 @@ export function SshKeys() {
           </Card>
         ))}
       </div>
-      <FormDialog open={adding} onClose={close} title="Add SSH Key" description="Leave the private key empty and Circe generates a new key pair. Add the public key to your Git provider as a read-only deploy key." submit={priv.trim() ? "Add key" : "Generate key"} busy={busy} disabled={!name.trim()} onSubmit={add}>
+      <FormPanel open={adding} onClose={close} title="Add SSH Key" description="Leave the private key empty and Circe generates a new key pair. Add the public key to your Git provider as a read-only deploy key." submit={priv.trim() ? "Add key" : "Generate key"} busy={busy} disabled={!name.trim()} onSubmit={add}>
         <Field label="Name" id="sk-name">
           <Input id="sk-name" autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder="github-deploy" />
         </Field>
         <Field label="Private key (optional)" id="sk-priv" hint="Stored encrypted. It is never shown again.">
           <textarea id="sk-priv" rows={6} spellCheck={false} value={priv} onChange={(e) => setPriv(e.target.value)} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" className="w-full resize-y rounded-md border bg-muted/50 p-3 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" />
         </Field>
-      </FormDialog>
+      </FormPanel>
     </>
   );
 }

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ago, api, bytes, type BackupJob, type BackupRun } from "@/api";
 import { Blank, Confirm, Field, IconButton, SearchInput, StatusBadge } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { FormDialog } from "@/components/ui/dialog";
+import { FormPanel } from "@/components/ui/panel";
 import { FilterMenu, Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,7 +103,7 @@ export function JobDialog({ job, services, onClose, onSaved }: { job: BackupJob 
     }
   }
   return (
-    <FormDialog open onClose={onClose} title={job ? "Edit backup" : "Create backup"} description="A compressed pg_dump, saved on this PC." submit={job ? "Save changes" : "Create backup"} busy={busy} disabled={!f.serviceId || !f.database} onSubmit={save}>
+    <FormPanel open onClose={onClose} title={job ? "Edit backup" : "Create backup"} description="A compressed pg_dump, saved on this PC." submit={job ? "Save changes" : "Create backup"} busy={busy} disabled={!f.serviceId || !f.database} onSubmit={save}>
       {!job && services.length > 1 ? (
         <Field label="Database service" id="bk-service">
           <Select id="bk-service" value={f.serviceId} onChange={(serviceId) => set({ serviceId })} options={services.map((s) => ({ value: s.id, label: s.label }))} />
@@ -137,7 +137,7 @@ export function JobDialog({ job, services, onClose, onSaved }: { job: BackupJob 
         Run on schedule
         <Switch checked={f.enabled} onCheckedChange={(enabled) => set({ enabled })} />
       </Label>
-    </FormDialog>
+    </FormPanel>
   );
 }
 
@@ -160,7 +160,7 @@ export function RestoreDialog({ run, onClose, onDone }: { run: BackupRun; onClos
     }
   }
   return (
-    <FormDialog open onClose={onClose} title="Restore backup" description={`${run.database}, taken ${new Date(run.startedAt).toLocaleString()}`} submit={replace ? "Replace database" : "Restore copy"} destructive={replace} busy={busy} disabled={replace ? !password : !database} onSubmit={restore}>
+    <FormPanel open onClose={onClose} title="Restore backup" description={`${run.database}, taken ${new Date(run.startedAt).toLocaleString()}`} submit={replace ? "Replace database" : "Restore copy"} destructive={replace} busy={busy} disabled={replace ? !password : !database} onSubmit={restore}>
       <Field label="Restore to" id="rs-mode">
         <Select id="rs-mode" value={mode} onChange={setMode} options={[{ value: "new", label: "A new database (safe)" }, { value: "replace", label: `Replace ${run.database}` }]} />
       </Field>
@@ -173,7 +173,7 @@ export function RestoreDialog({ run, onClose, onDone }: { run: BackupRun; onClos
           <Input id="rs-db" value={database} onChange={(e) => setDatabase(e.target.value)} />
         </Field>
       )}
-    </FormDialog>
+    </FormPanel>
   );
 }
 

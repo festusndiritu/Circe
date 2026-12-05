@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ago, api, bytes, took, useLoad, type BackupJob, type BackupRun, type DeploymentView, type Domain, type ProjectView, type ServiceView } from "@/api";
 import { RestoreDialog, JobDialog, JobList, RunHistory } from "@/components/backups";
-import { AreaChart, Blank, Confirm, CopyButton, Dot, Field, IconButton, LOG_LEVELS, LogView, Mono, Pending, SearchInput, Section, ServiceIcon, levelOf, type LogLevel } from "@/components/common";
+import { useDirtyFlag } from "@/lib/dirty";
+import { AreaChart, Blank, Confirm, CopyButton, Dot, Field, IconButton, LOG_LEVELS, LogView, Mono, PasswordPrompt, Pending, SearchInput, Section, ServiceIcon, levelOf, type LogLevel } from "@/components/common";
 import { DeploymentDialog } from "@/components/deployments";
 import { AddDomain, DomainCard } from "@/components/domains";
 import { useCrumbs } from "@/components/shell";
@@ -11,7 +12,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { FormDialog } from "@/components/ui/dialog";
+import { FormPanel } from "@/components/ui/panel";
 import { FilterMenu, Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -193,6 +194,18 @@ function Provider({ s, onSaved }: { s: ServiceView; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const input = (k: keyof typeof f) => ({ id: `pv-${k}`, value: f[k], onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value } as Partial<typeof f>) });
+  useDirtyFlag(
+    source !== sp.source ||
+      f.repo !== (sp.repo ?? "") ||
+      f.branch !== (sp.branch ?? "main") ||
+      f.buildPath !== (sp.buildPath ?? ".") ||
+      f.sshKeyId !== (sp.sshKeyId ?? "") ||
+      f.image !== (sp.image ?? "") ||
+      f.port !== (sp.port ? String(sp.port) : "") ||
+      f.watch !== "" ||
+      JSON.stringify(watchPaths) !== JSON.stringify(sp.watchPaths ?? []) ||
+      submodules !== !!sp.submodules,
+  );
   const addWatch = () => f.watch.trim() && (setWatchPaths([...new Set([...watchPaths, f.watch.trim()])]), set({ watch: "" }));
 
   async function save() {
@@ -310,19 +323,18 @@ function Credentials({ s, onSaved }: { s: ServiceView; onSaved: () => void }) {
   const [secret, setSecret] = useState<{ password: string; internalUrl: string; externalUrl: string | null } | null>(null);
   const [shown, setShown] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [password, setPassword] = useState("");
   const [port, setPort] = useState(s.spec?.externalPort ? String(s.spec.externalPort) : "");
   const [busy, setBusy] = useState(false);
+  useDirtyFlag(port !== (s.spec?.externalPort ? String(s.spec.externalPort) : ""));
   if (!data) return <Pending error={error} />;
   const redis = data.engine === "redis";
   const toggle = () => (shown ? setShown(false) : secret ? setShown(true) : setAsking(true));
-  async function reveal() {
+  async function reveal(password: string) {
     setBusy(true);
     try {
       setSecret(await api(`/api/services/${s.id}/credentials/reveal`, { password }));
       setShown(true);
       setAsking(false);
-      setPassword("");
     } catch (e) {
       err(e);
     }
@@ -371,11 +383,7 @@ function Credentials({ s, onSaved }: { s: ServiceView; onSaved: () => void }) {
           {data.externalPort ? <Secret label="External Connection URL" value={secret?.externalUrl ?? ""} shown={shown} onToggle={toggle} copyable={!!secret} /> : null}
         </div>
       </Section>
-      <FormDialog open={asking} onClose={() => (setAsking(false), setPassword(""))} title="Show credentials" description="Enter your password to show the database password and connection URLs." submit="Show" busy={busy} disabled={!password} onSubmit={reveal}>
-        <Field label="Password" id="cr-pw">
-          <Input id="cr-pw" type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-      </FormDialog>
+      {asking ? <PasswordPrompt title="Show credentials" description="Enter your password to show the database password and connection URLs." busy={busy} onSubmit={reveal} onCancel={() => setAsking(false)} /> : null}
     </>
   );
 }
@@ -400,7 +408,7 @@ function Terminal({ s, onClose }: { s: ServiceView; onClose: () => void }) {
     setBusy(false);
   }
   return (
-    <FormDialog open onClose={onClose} title={`Terminal: ${s.name}`} description="Runs one command at a time with sh -c inside the container. Every command is written to the audit log." submit="Run" busy={busy} disabled={!cmd.trim()} onSubmit={run}>
+    <FormPanel open onClose={onClose} title={`Terminal: ${s.name}`} description="Runs one command at a time with sh -c inside the container. Every command is written to the audit log." submit="Run" guard={false} busy={busy} disabled={!cmd.trim()} onSubmit={run}>
       <div className="h-64 overflow-auto rounded-lg border bg-zinc-950 p-3 font-mono text-xs text-zinc-200">
         {log.length === 0 ? <span className="text-zinc-500">Try: ls, env, or cat /etc/os-release</span> : null}
         {log.map((l, i) => (
@@ -412,7 +420,7 @@ function Terminal({ s, onClose }: { s: ServiceView; onClose: () => void }) {
         <div ref={end} />
       </div>
       <Input aria-label="Command" autoFocus autoComplete="off" spellCheck={false} className="font-mono" placeholder="Command" value={cmd} onChange={(e) => setCmd(e.target.value)} />
-    </FormDialog>
+    </FormPanel>
   );
 }
 
@@ -592,7 +600,7 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
         </Button>
       ) : null}
       {viewing ? <DeploymentDialog id={viewing} onClose={() => setViewing(null)} /> : null}
-      <FormDialog
+      <FormPanel
         open={rollbacks}
         onClose={() => setRollbacks(false)}
         title="Configure Rollbacks"
@@ -604,7 +612,7 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
         <Field label="Versions kept" id="rb-keep" hint="Between 1 and 20. Each one uses disk space for its image.">
           <Input id="rb-keep" inputMode="numeric" value={keep} onChange={(e) => setKeep(e.target.value)} />
         </Field>
-      </FormDialog>
+      </FormPanel>
     </Section>
   );
 }
@@ -799,11 +807,11 @@ function ServiceBackups({ s }: { s: ServiceView }) {
         <RunHistory runs={data.runs} onChange={reload} />
       </Section>
       {editing ? <JobDialog job={editing === "new" ? null : editing} services={[{ id: s.id, label: s.name }]} onClose={() => setEditing(null)} onSaved={reload} /> : null}
-      <FormDialog open={picking} onClose={() => setPicking(false)} title="Restore Backup" description="Choose which dump to restore." submit="Next" onSubmit={() => (setRestoring(good.find((r) => r.id === pick) ?? null), setPicking(false))}>
+      <FormPanel open={picking} onClose={() => setPicking(false)} title="Restore Backup" description="Choose which dump to restore." submit="Next" onSubmit={() => (setRestoring(good.find((r) => r.id === pick) ?? null), setPicking(false))}>
         <Field label="Backup" id="rb-pick">
           <Select id="rb-pick" value={pick} onChange={setPick} options={good.map((r) => ({ value: r.id, label: `${r.database}, ${new Date(r.startedAt).toLocaleString()} (${bytes(r.size)})` }))} />
         </Field>
-      </FormDialog>
+      </FormPanel>
       {restoring ? <RestoreDialog run={restoring} onClose={() => setRestoring(null)} onDone={reload} /> : null}
     </div>
   );

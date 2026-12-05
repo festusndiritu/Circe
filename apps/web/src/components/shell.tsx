@@ -1,9 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { Activity, Box, Check, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, House, KeyRound, Layers, LogOut, Menu, PanelLeft, Rocket, Search, Server, UserRound, X } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Logo, ThemeSwitch } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { PanelContext, type PanelHost } from "@/components/ui/panel";
+import { discardAndLeave, keepEditing, usePendingLeave } from "@/lib/dirty";
 import { api } from "@/api";
 import { cn } from "@/lib/utils";
 
@@ -247,6 +249,25 @@ export function Shell({ route, hash, user, children }: { route: string; hash: st
     }
   });
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [panels, setPanels] = useState(0);
+  const mainRef = useRef<HTMLElement>(null);
+  const savedScroll = useRef(0);
+  const pending = usePendingLeave();
+  const openPanel = useCallback(() => {
+    setPanels((n) => {
+      if (n === 0 && mainRef.current) {
+        savedScroll.current = mainRef.current.scrollTop;
+        mainRef.current.scrollTop = 0;
+      }
+      return n + 1;
+    });
+    return () => setPanels((n) => Math.max(0, n - 1));
+  }, []);
+  const host = useMemo<PanelHost>(() => ({ slot, open: openPanel }), [slot, openPanel]);
+  useEffect(() => {
+    if (panels === 0 && mainRef.current) mainRef.current.scrollTop = savedScroll.current;
+  }, [panels]);
   useEffect(() => setDrawer(false), [hash]);
   const toggle = () => {
     try {
@@ -257,6 +278,7 @@ export function Shell({ route, hash, user, children }: { route: string; hash: st
 
   return (
     <CrumbContext.Provider value={setCrumbs}>
+      <PanelContext.Provider value={host}>
       <div className="flex h-dvh bg-sidebar">
         <aside className={cn("hidden shrink-0 md:block", rail ? "w-16" : "w-60")}>
           <Sidebar route={route} user={user} rail={rail} />
@@ -284,13 +306,30 @@ export function Shell({ route, hash, user, children }: { route: string; hash: st
                 <Breadcrumbs crumbs={crumbs} />
                 <ServerClock />
               </header>
-              <main className="flex-1 overflow-y-auto p-4 md:p-6">
-                <div className="mx-auto w-full max-w-7xl">{children}</div>
+              {pending ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
+                  <span>You have changes that are not saved. Leave this page and lose them?</span>
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={keepEditing}>
+                      Keep editing
+                    </Button>
+                    <Button size="sm" variant="destructive" onClick={discardAndLeave}>
+                      Discard and leave
+                    </Button>
+                  </span>
+                </div>
+              ) : null}
+              <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-6">
+                <div className="mx-auto w-full max-w-7xl">
+                  <div hidden={panels > 0}>{children}</div>
+                  <div ref={setSlot} className="[&>*:not(:last-child)]:hidden" />
+                </div>
               </main>
             </div>
           </div>
         </Dialog.Root>
       </div>
+      </PanelContext.Provider>
     </CrumbContext.Provider>
   );
 }

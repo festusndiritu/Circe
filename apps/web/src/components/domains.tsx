@@ -5,7 +5,7 @@ import { api, type Domain } from "@/api";
 import { Confirm, Field, IconButton } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { FormDialog } from "@/components/ui/dialog";
+import { FormPanel } from "@/components/ui/panel";
 import { Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { err } from "@/pages/shared";
@@ -86,7 +86,7 @@ export function AddDomain({ open, onClose, services, onSaved, defaultPort }: { o
   }
 
   return (
-    <FormDialog open={open} onClose={close} title="Add domain" description="Circe adds a tunnel route and a DNS record. Anything already pointing elsewhere is left alone." submit="Add domain" busy={busy} disabled={!serviceId || !f.host || !f.port} onSubmit={save}>
+    <FormPanel open={open} onClose={close} title="Add domain" description="Circe adds a tunnel route and a DNS record. Anything already pointing elsewhere is left alone." submit="Add domain" busy={busy} disabled={!serviceId || !f.host || !f.port} onSubmit={save}>
       {services.length > 1 ? (
         <Field label="Service" id="dom-service">
           <Select id="dom-service" value={serviceId} onChange={(v) => setF({ ...f, serviceId: v })} options={services.map((s) => ({ value: s.id, label: s.label }))} placeholder="Choose a service" />
@@ -106,6 +106,6 @@ export function AddDomain({ open, onClose, services, onSaved, defaultPort }: { o
       <Field label="Send traffic to (optional)" id="dom-target" hint="Leave empty to reach the service directly. Set it if a proxy sits in front, for example http://caddy:80.">
         <Input {...field("target")} placeholder="http://service:port" />
       </Field>
-    </FormDialog>
+    </FormPanel>
   );
 }

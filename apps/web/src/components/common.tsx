@@ -1,4 +1,4 @@
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import * as Popover from "@radix-ui/react-popover";
 import { AppWindow, Check, Cloud, Copy, Database, Globe, Monitor, Moon, Search, Shield, Sun } from "lucide-react";
 import { forwardRef, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -129,7 +129,7 @@ export const Field = ({ label, id, hint, children }: { label: ReactNode; id?: st
 
 export const Mono = ({ className, ...p }: React.ComponentProps<"span">) => <span className={cn("font-mono text-xs text-muted-foreground", className)} {...p} />;
 
-/* ---- confirmation dialog around any trigger button ---- */
+/* ---- confirmation: no dialog. Next to a button it is a small card anchored to it; otherwise a bar in the page ---- */
 export function Confirm({
   title,
   description,
@@ -149,27 +149,74 @@ export function Confirm({
   open?: boolean;
   onOpenChange?: (o: boolean) => void;
 }) {
+  const [own, setOwn] = useState(false);
+  const isOpen = open ?? own;
+  const setOpen = (o: boolean) => (onOpenChange ? onOpenChange(o) : setOwn(o));
+  const body = (
+    <>
+      <p className="font-semibold">{title}</p>
+      <p className="whitespace-pre-line text-sm text-muted-foreground">{description}</p>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="outline" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          variant={destructive ? "destructive" : "default"}
+          onClick={() => {
+            setOpen(false);
+            onConfirm();
+          }}
+        >
+          {action}
+        </Button>
+      </div>
+    </>
+  );
+  if (children)
+    return (
+      <Popover.Root open={isOpen} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>{children}</Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content align="end" sideOffset={6} collisionPadding={12} className="z-50 grid w-80 max-w-[calc(100vw-1.5rem)] gap-3 rounded-xl border bg-card p-4 shadow-lg outline-none">
+            {body}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  return isOpen ? (
+    <div role="alert" className="grid gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4">
+      {body}
+    </div>
+  ) : null;
+}
+
+/** Asks for the account password in the page, where the button that needed it was. */
+export function PasswordPrompt({ title, description, submit = "Show", busy, onSubmit, onCancel }: { title: string; description: string; submit?: string; busy?: boolean; onSubmit: (password: string) => void; onCancel: () => void }) {
+  const [password, setPassword] = useState("");
   return (
-    <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
-      {children ? <AlertDialog.Trigger asChild>{children}</AlertDialog.Trigger> : null}
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-        <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border bg-card p-6 shadow-lg">
-          <AlertDialog.Title className="font-semibold">{title}</AlertDialog.Title>
-          <AlertDialog.Description className="whitespace-pre-line text-sm text-muted-foreground">{description}</AlertDialog.Description>
-          <div className="flex justify-end gap-2">
-            <AlertDialog.Cancel asChild>
-              <Button variant="outline">Cancel</Button>
-            </AlertDialog.Cancel>
-            <AlertDialog.Action asChild>
-              <Button variant={destructive ? "destructive" : "default"} onClick={onConfirm}>
-                {action}
-              </Button>
-            </AlertDialog.Action>
-          </div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    <form
+      data-dirty-ignore
+      className="grid gap-3 rounded-xl border bg-muted/40 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (password && !busy) onSubmit(password);
+      }}
+    >
+      <div>
+        <p className="font-semibold">{title}</p>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <Input type="password" aria-label="Password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!password || busy}>
+          {busy ? "Working..." : submit}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -344,7 +391,7 @@ export const Meter = ({ value }: { value: number }) => (
 );
 
 export const SearchInput = ({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) => (
-  <div className="relative min-w-48 flex-1">
+  <div data-dirty-ignore className="relative min-w-48 flex-1">
     <Input className="pr-9" type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     <Search aria-hidden className="pointer-events-none absolute right-3 top-2.5 size-4 text-muted-foreground" />
   </div>

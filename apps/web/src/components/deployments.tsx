@@ -1,9 +1,8 @@
-import * as D from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ago, type DeploymentView } from "@/api";
 import { Blank, Confirm, CopyButton, LogView, Mono, SearchInput, StatusBadge } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
 import { FilterMenu } from "@/components/ui/dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { matches, options, passes } from "@/pages/shared";
@@ -117,35 +116,29 @@ export function useDeploymentLog(id: string) {
   return { lines, status, error, done };
 }
 
-/** The "View" window of a deployment: every line it printed. */
+/** The "View" screen of a deployment: every line it printed. */
 export function DeploymentDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { lines, status, error } = useDeploymentLog(id);
   return (
-    <D.Root open onOpenChange={(o) => !o && onClose()}>
-      <D.Portal>
-        <D.Overlay className="fixed inset-0 z-50 bg-black/60" />
-        <D.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl border bg-card p-5 shadow-xl outline-none">
-          <div className="flex items-start justify-between gap-4">
-            <div className="grid gap-2">
-              <D.Title className="flex items-center gap-3 font-semibold">
-                Deployment <StatusBadge status={status} />
-              </D.Title>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                See all the details of this deployment
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">{lines.length} lines</span>
-                <CopyButton value={lines.map((l) => l.text).join("\n")} label="Copy log" />
-              </div>
-            </div>
-            <D.Close asChild>
-              <Button variant="ghost" size="icon" className="-m-2" aria-label="Close">
-                <X />
-              </Button>
-            </D.Close>
-          </div>
-          {error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
-          <LogView lines={lines} className="h-[min(70vh,640px)]" />
-        </D.Content>
-      </D.Portal>
-    </D.Root>
+    <Panel
+      width="max-w-6xl"
+      back="Back to deployments"
+      onBack={onClose}
+      title={
+        <span className="flex items-center gap-3">
+          Deployment <StatusBadge status={status} />
+        </span>
+      }
+      description={
+        <span className="flex items-center gap-2">
+          See all the details of this deployment
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">{lines.length} lines</span>
+          <CopyButton value={lines.map((l) => l.text).join("\n")} label="Copy log" />
+        </span>
+      }
+    >
+      {error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+      <LogView lines={lines} className="h-[min(70vh,640px)]" />
+    </Panel>
   );
 }
