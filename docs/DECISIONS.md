@@ -20,13 +20,20 @@ Nothing in the plan was dropped; items were moved, narrowed or deferred.
 | 12 | **Stored variables reach compose through a generated override file that holds only `${CIRCE_...}` references.** Values travel in the compose process environment. | Nothing secret is written to disk in plaintext. Running `compose` by hand will not see them. |
 | 13 | **Domains use an existing, dashboard-managed Cloudflare tunnel.** Circe refuses to take over a route or DNS record pointing elsewhere. | Pava's live hostnames must not be overwritten. Creating the tunnel itself is still to do. |
 | 14 | **Backups are `pg_dump -Fc` files, kept N per schedule, with an optional `rclone copyto`.** Replace-restore takes a safety backup first. | Offsite retention, encryption and remote setup in the UI are still to do. |
+| 15 | **One deploy builds at a time per machine; the rest wait in a visible queue.** Kill Build stops the running build (process tree), Cancel Queues drops the waiting ones. Rollbacks skip the queue. Once containers are being replaced, cancel is refused. | Concurrency is a constant (1); no per-project limit setting yet. |
+| 16 | **Dialogs are gone. Forms and confirmations open in the screen area (panels), and every form guards unsaved edits.** Leaving asks in the page, not in a pop-up. | Confirms on small actions are non-modal popovers next to the button. |
+| 17 | **GitHub: device flow with your own OAuth App client ID, or a pasted token.** The token is sealed in the database and handed to git through environment variables, never written into a URL or the repo's config. | You register the OAuth App once. Scope is `repo` (GitHub offers nothing narrower for private repos with device flow). |
+| 18 | **Auto deploy polls `git ls-remote` every 2 minutes instead of using webhooks.** Nothing needs to be exposed to the internet. Optional quiet hours. | A push can take up to 2 minutes to be noticed. |
+| 19 | **Previews build only branches of the same repository, never forks**, and copy the service's variables. | A fork's code would run with your secrets. Each preview is a full copy, so the limit defaults to 3. |
+| 20 | **Schedules, volume backups and patches run through the engine** (`exec`, `volume export/import`, a file write into the fresh checkout). Schedules are skipped, not replayed, when the PC was off. | Volume restore overwrites same-named files and does not delete newer ones. |
+| 21 | **Windows: Setup.exe installs `circe.exe` (app, tray, own window) and `circe-cli.exe` (console).** Per-user install. The blank-PC setup is a page in the app, not a separate tool. | Untested on hardware. See `docs/WINDOWS.md`. |
 
 ## Plan coverage (section 4 of PLAN.md)
 
 | Area | Built | Still to do |
 | --- | --- | --- |
 | A Projects | Adopt, services, start/stop/restart, bulk actions | New project from compose, dependency view, volumes, limits, compose editor, scheduled jobs, shell, duplicate |
-| B Source and build | git pull, deploy, deploy one service, rollback, retention | Git source for new projects, templates, detection, build args beyond env, watch paths, queue, auto deploy, quiet hours |
+| B Source and build | git pull, deploy, deploy one service, rollback, retention | Templates, detection, build args beyond env |
 | C Environment | Per-service editor, bulk paste, runtime/build scope, encrypted, reveal with password, needs-apply hint | .env.example import, required-variable detection, shared variables, generator, export |
 | E Domains | Cloudflare API connection, per-service routes and DNS, URL check | Creating the tunnel, local HTTPS access, Access and rate-limit rules |
 | F Databases | List, link to backups | Templates, provisioning, linking, connection strings, console, import, stats |
@@ -35,12 +42,12 @@ Nothing in the plan was dropped; items were moved, narrowed or deferred.
 | I Alerts | - | All |
 | J Host | Boot reconciler, health checks | Machine control, cleanup, update center, power events |
 | K Security | Login, lockout, audit log screen, password change | TOTP, API tokens, viewer role, webhooks |
-| L Bootstrap | Adoption | Installer, export/import, self-update, CLI deploy |
+| L Bootstrap | Adoption, Setup.exe, blank-PC setup page, tray, app window | Export/import, self-update, code signing, CLI deploy |
 | M UI | Sidebar layout, account card, themes, filters, breadcrumbs | Dashboard page, PWA, command palette |
 
 ## Untested on real hardware
 
-Written against documented behaviour, never run on Windows: DPAPI key store, the scheduled task, `podman` JSON field names on the remote client, `compose config --hash`, named-pipe access. `circe spike` exists to check each of these.
+Written against documented behaviour, never run on Windows (also everything in `docs/WINDOWS.md`, the Setup steps, tray, app window and installer; and `podman volume export/import`, `exec`, `ls-remote` and `taskkill /T /F` from this round): DPAPI key store, the scheduled task, `podman` JSON field names on the remote client, `compose config --hash`, named-pipe access. `circe spike` exists to check each of these.
 
 Also unverified: `podman stats` field names, `podman cp` and `pg_dump` through the remote client, variable
 pass-through to the compose provider, and the Cloudflare calls against a real account.
