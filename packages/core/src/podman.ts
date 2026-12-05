@@ -245,8 +245,9 @@ export class PodmanEngine implements Engine {
       return out;
     },
 
-    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean } = {}) => {
-      const r = await run(this.bin, [...composeArgs(t), "build", ...(o.noCache ? ["--no-cache"] : []), ...services], { cwd: t.workdir, env: t.env, onLine });
+    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean; signal?: AbortSignal } = {}) => {
+      const r = await run(this.bin, [...composeArgs(t), "build", ...(o.noCache ? ["--no-cache"] : []), ...services], { cwd: t.workdir, env: t.env, onLine, signal: o.signal });
+      if (o.signal?.aborted) throw new EngineError("build was cancelled");
       if (r.code !== 0) throw new EngineError(`compose build failed (exit ${r.code})`, r.code, r.stderr);
     },
 
@@ -256,7 +257,7 @@ export class PodmanEngine implements Engine {
       if (o.noRecreate) args.push("--no-recreate");
       if (o.noDeps) args.push("--no-deps");
       args.push(...(o.services ?? []));
-      const r = await run(this.bin, args, { cwd: t.workdir, env: t.env, onLine: o.onLine });
+      const r = await run(this.bin, args, { cwd: t.workdir, env: t.env, onLine: o.onLine, signal: o.signal });
       if (r.code !== 0) throw new EngineError(`compose up failed (exit ${r.code})`, r.code, r.stderr);
     },
   };

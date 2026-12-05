@@ -1,7 +1,7 @@
 import { Clock, Download, ExternalLink, Eye, EyeOff, Globe, Pause, Play, Plus, RefreshCw, Rocket, RotateCw, SquareTerminal, Square, Trash2, Hammer, GitBranch, Container as Box, Database as Db, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ago, api, bytes, took, useLoad, type BackupJob, type BackupRun, type DeploymentView, type Domain, type ProjectView, type ServiceView } from "@/api";
+import { ago, api, bytes, took, useLoad, useQueue, type BackupJob, type BackupRun, type DeploymentView, type Domain, type ProjectView, type ServiceView } from "@/api";
 import { RestoreDialog, JobDialog, JobList, RunHistory } from "@/components/backups";
 import { useDirtyFlag } from "@/lib/dirty";
 import { AreaChart, Blank, Confirm, CopyButton, Dot, Field, IconButton, LOG_LEVELS, LogView, Mono, PasswordPrompt, Pending, SearchInput, Section, ServiceIcon, levelOf, type LogLevel } from "@/components/common";
@@ -504,7 +504,7 @@ function ServiceDomains({ s }: { s: ServiceView }) {
 
 /* ---- Deployments -------------------------------------------------------------- */
 
-const RESULT: Record<string, string> = { live: "Done", failed: "Error", rolled_back: "Rolled back", health_check: "Checking health" };
+const RESULT: Record<string, string> = { live: "Done", failed: "Error", rolled_back: "Rolled back", health_check: "Checking health", cancelled: "Cancelled" };
 const resultLabel = (s: string) => RESULT[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 
 function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; s: ServiceView; off: boolean; deploy: ReturnType<typeof useProject>["deploy"]; onChanged: () => void }) {
@@ -518,6 +518,12 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
   const latestLive = mine.find((d) => d.status === "live");
   const url = hook.data ? `${location.origin}${hook.data.path}` : "";
   const run = (fn: () => Promise<unknown>, done: string) => fn().then(() => (toast.success(done), onChanged()), err);
+  const queue = useQueue().filter((q) => q.projectId === p.id);
+  const building = queue.find((q) => q.state === "building");
+  const waiting = queue.filter((q) => q.state === "queued");
+  const position = (id: string) => queue.find((q) => q.deploymentId === id)?.position ?? 0;
+  const stop = (what: "running" | "queued", done: string) =>
+    api<{ stopped: number; refused: string[] }>(`/api/projects/${p.id}/cancel`, { what }).then((r) => (r.refused.length ? toast.error(r.refused[0]) : toast.success(done), onChanged()), err);
 
   return (
     <Section
@@ -525,6 +531,16 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
       sub="See the last 10 deployments for this application"
       actions={
         <>
+          <Confirm title="Kill this build?" description="The build is stopped. The version that is running now is not touched." action="Kill build" destructive onConfirm={() => stop("running", "Build killed")}>
+            <Button variant="outline" disabled={!building}>
+              Kill Build <Hammer />
+            </Button>
+          </Confirm>
+          <Confirm title="Cancel the queue?" description="Deployments of this project that are still waiting for their turn are removed. A build already running is left alone." action="Cancel queue" destructive onConfirm={() => stop("queued", "Queue cleared")}>
+            <Button variant="outline" disabled={waiting.length === 0}>
+              Cancel Queues <Clock />
+            </Button>
+          </Confirm>
           <Confirm title="Clear deployments?" description={`Removes the finished deployments of ${s.name} from the list. Running ones and your images stay.`} action="Clear" destructive onConfirm={() => run(() => api(`/api/projects/${p.id}/deployments/clear`, { service: s.name }), "Cleared")}>
             <Button variant="outline" disabled={mine.length === 0}>
               Clear deployments <Trash2 />
@@ -558,7 +574,8 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
             <Card key={d.id} className="flex-row flex-wrap items-center justify-between gap-3 p-4">
               <div className="grid min-w-0 gap-0.5">
                 <p className="flex items-center gap-2 text-sm font-semibold">
-                  {n}. {resultLabel(d.status)} <Dot status={d.status} />
+                  {n}. {resultLabel(d.status)}
+                  {d.status === "queued" ? ` (${position(d.id) === 0 ? "starting" : `#${position(d.id)} in line`})` : ""} <Dot status={d.status} />
                 </p>
                 <p className="truncate text-sm text-muted-foreground">{d.title ?? (d.kind === "rollback" ? "Rollback" : d.error ?? "Manual deploy")}</p>
                 {d.commitAfter ? <Mono>Commit: {d.commitAfter}</Mono> : null}
@@ -579,6 +596,11 @@ function ServiceDeployments({ p, s, off, deploy, onChanged }: { p: ProjectView; 
                         Roll back
                       </Button>
                     </Confirm>
+                  ) : null}
+                  {!d.finishedAt && d.kind === "deploy" ? (
+                    <Button size="sm" variant="outline" onClick={() => api(`/api/deployments/${d.id}/cancel`, {}).then(() => (toast.success("Stopped"), onChanged()), err)}>
+                      {d.status === "queued" ? "Cancel" : "Kill build"}
+                    </Button>
                   ) : null}
                   <Button size="sm" onClick={() => setViewing(d.id)}>
                     View

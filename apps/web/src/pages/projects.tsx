@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Ellipsis, FolderInput, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { ago, api, useLoad, useStatusFeed, type DeploymentView, type ProjectSummary, type ProjectView, type StatusSnapshot } from "@/api";
 import { Blank, Dot, Empty, Field, IconButton, LogView, Mono, PageHeader, Pending, SearchInput, StatusBadge } from "@/components/common";
 import { useCrumbs } from "@/components/shell";
@@ -278,6 +279,11 @@ export function Deployment({ id }: { id: string }) {
         title={<>Deployment <StatusBadge status={status} /></>}
         sub={data ? `${data.kind === "rollback" ? "Rollback" : "Deploy"} of ${data.services.join(", ")}, started ${ago(data.startedAt)}` : undefined}
       >
+        {data && !done && data.kind === "deploy" ? (
+          <Button variant="outline" onClick={() => api(`/api/deployments/${id}/cancel`, {}).then(() => toast.success("Stopped"), err)}>
+            {status === "queued" ? "Cancel" : "Kill build"}
+          </Button>
+        ) : null}
         {data ? (
           <Button variant="outline" asChild>
             <a href={`#/p/${data.projectId}`}>

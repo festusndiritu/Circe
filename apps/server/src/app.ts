@@ -276,7 +276,7 @@ export function createApp(ctx: Ctx) {
       services,
       environments: ctx.store.listEnvironments(p.id),
       deployments: ctx.store.listDeployments(p.id),
-      deploying: ctx.deploys.locks.isHeld(p.name),
+      deploying: ctx.deploys.busy(p.id, p.name),
     });
   });
 
@@ -535,6 +535,28 @@ export function createApp(ctx: Ctx) {
     }
   });
 
+  app.get("/api/queue", (c) => c.json(ctx.deploys.queue()));
+
+  app.post("/api/deployments/:id/cancel", (c) => {
+    const d = ctx.store.getDeployment(c.req.param("id"));
+    if (!d) return bad(c, 404, "no such deployment");
+    const r = ctx.deploys.cancel(d.id);
+    if (!r.ok) return bad(c, 409, r.reason ?? "cannot cancel");
+    ctx.store.audit(c.get("user"), "deploy.cancel", d.id);
+    return c.json({ ok: true });
+  });
+
+  // Kill the build in progress, drop what is waiting, or both.
+  app.post("/api/projects/:id/cancel", async (c) => {
+    const p = project(c);
+    if (!p) return bad(c, 404, "no such project");
+    const b = await c.req.json().catch(() => ({}));
+    const what = b.what === "running" || b.what === "queued" ? b.what : "all";
+    const r = ctx.deploys.cancelFor(p.id, what);
+    ctx.store.audit(c.get("user"), "deploy.cancel", p.name, `${what}: ${r.stopped} stopped`);
+    return c.json(r);
+  });
+
   app.get("/api/deployments/:id", (c) => {
     const d = ctx.store.getDeployment(c.req.param("id"));
     if (!d) return bad(c, 404, "no such deployment");
@@ -598,7 +620,7 @@ export function createApp(ctx: Ctx) {
             projects.push({
               id: p.id,
               status: projectStatus(services.map((s) => s.status)),
-              deploying: ctx.deploys.locks.isHeld(p.name),
+              deploying: ctx.deploys.busy(p.id, p.name),
               services: services.map((s) => ({ id: s.id, status: s.status })),
             });
           }

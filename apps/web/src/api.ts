@@ -48,6 +48,34 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
   return { data, error, reload: () => setTick((t) => t + 1) };
 }
 
+export interface QueueEntry {
+  deploymentId: string;
+  projectId: string;
+  projectName: string;
+  services: string[];
+  state: "building" | "queued";
+  position: number;
+}
+
+/** What is building and what is waiting, refreshed every couple of seconds. */
+export function useQueue(): QueueEntry[] {
+  const [q, setQ] = useState<QueueEntry[]>([]);
+  useEffect(() => {
+    let live = true;
+    const tick = () =>
+      api<QueueEntry[]>("/api/queue")
+        .then((r) => live && setQ(r))
+        .catch(() => {});
+    tick();
+    const t = setInterval(tick, 2000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  return q;
+}
+
 /** Subscribe to the live status feed. Calls `onStatus` with the latest snapshot. */
 export function useStatusFeed(onStatus: (projects: StatusSnapshot[]) => void) {
   const cb = useRef(onStatus);

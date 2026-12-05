@@ -33,6 +33,10 @@ export class FakeEngine implements Engine {
   /** Health the next built image will have once running. */
   nextBuildHealth: Health = "healthy";
   failBuildFor = new Set<string>();
+  /** When set, every build waits for this before finishing. Aborting the build's signal ends the wait. */
+  buildGate: (() => Promise<void>) | null = null;
+  /** Like buildGate, for `up`: holds the moment containers are being replaced. */
+  upGate: (() => Promise<void>) | null = null;
   failUp = false;
 
   private idSeq = 0;
@@ -257,7 +261,7 @@ export class FakeEngine implements Engine {
       return Object.fromEntries([...(spec?.keys() ?? [])].map((k) => [k, `hash-${k}`]));
     },
 
-    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean } = {}) => {
+    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean; signal?: AbortSignal } = {}) => {
       this.lastTarget = t;
       await this.learn(t);
       this.calls.push(`build ${services.join(",")}${o.noCache ? " no-cache" : ""}`);
@@ -266,6 +270,16 @@ export class FakeEngine implements Engine {
         const s = spec?.get(name);
         if (!s) throw new EngineError(`no service ${name}`);
         onLine?.(`building ${name}`);
+        if (this.buildGate) {
+          // Lets a test (or the demo) hold a build open so it can be cancelled.
+          await Promise.race([
+            this.buildGate(),
+            new Promise<never>((_, no) => {
+              if (o.signal?.aborted) no(new EngineError("build was cancelled"));
+              o.signal?.addEventListener("abort", () => no(new EngineError("build was cancelled")), { once: true });
+            }),
+          ]);
+        }
         if (this.failBuildFor.has(name)) throw new EngineError(`compose build failed (exit 1)`, 1);
         const id = this.newId("img");
         this.images.set(this.imageRef(t.projectName, s), id);
@@ -277,6 +291,7 @@ export class FakeEngine implements Engine {
     up: async (t: ComposeTarget, o: ComposeUpOptions = {}) => {
       this.lastTarget = t;
       this.calls.push(`up ${(o.services ?? ["*"]).join(",")}${o.noRecreate ? " no-recreate" : ""}`);
+      await this.upGate?.();
       if (this.failUp) throw new EngineError("compose up failed (exit 1)", 1);
       await this.learn(t);
       const spec = this.specs.get(t.projectName);

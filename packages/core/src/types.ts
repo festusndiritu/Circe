@@ -127,13 +127,15 @@ export interface ComposeUpOptions {
   noRecreate?: boolean;
   noDeps?: boolean;
   onLine?: (line: string) => void;
+  signal?: AbortSignal;
 }
 
 export interface ComposeApi {
   config(t: ComposeTarget): Promise<ComposeConfig>;
   /** Map of service -> config hash, to tell whether `up` would recreate a container. */
   configHashes(t: ComposeTarget): Promise<Record<string, string>>;
-  build(t: ComposeTarget, services: string[], onLine?: (line: string) => void, o?: { noCache?: boolean }): Promise<void>;
+  /** Aborting `signal` kills the build; the running containers are not touched. */
+  build(t: ComposeTarget, services: string[], onLine?: (line: string) => void, o?: { noCache?: boolean; signal?: AbortSignal }): Promise<void>;
   up(t: ComposeTarget, o?: ComposeUpOptions): Promise<void>;
 }
 

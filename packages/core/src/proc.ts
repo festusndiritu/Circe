@@ -13,6 +13,22 @@ export interface RunResult {
   stderr: string;
 }
 
+/**
+ * Stop a child and everything it started. On Windows `proc.kill()` leaves grandchildren running (podman starts the
+ * compose provider, which starts the build), so the whole tree is ended with taskkill.
+ */
+export function killTree(proc: { pid: number; kill(): void }) {
+  if (process.platform === "win32" && proc.pid) {
+    try {
+      Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+      return;
+    } catch {
+      // fall through to a plain kill
+    }
+  }
+  proc.kill();
+}
+
 async function pump(stream: ReadableStream<Uint8Array> | null | undefined, onChunk: (text: string) => void) {
   if (!stream) return;
   const reader = stream.getReader();
@@ -59,8 +75,8 @@ export async function run(cmd: string, args: string[], o: RunOpts = {}): Promise
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (o.timeoutMs) timer = setTimeout(() => proc.kill(), o.timeoutMs);
-  const onAbort = () => proc.kill();
+  if (o.timeoutMs) timer = setTimeout(() => killTree(proc), o.timeoutMs);
+  const onAbort = () => killTree(proc);
   o.signal?.addEventListener("abort", onAbort, { once: true });
 
   let stdout = "";
