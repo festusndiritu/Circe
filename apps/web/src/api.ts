@@ -75,13 +75,48 @@ export interface ContainerView {
   ports: { hostIp: string; hostPort: number; containerPort: number }[];
 }
 
+export type DbEngine = "postgres" | "mysql" | "mariadb" | "mongo" | "redis";
+
+export interface Environment {
+  id: string;
+  projectId: string;
+  name: string;
+  createdAt: number;
+}
+
+/** What a service created in Reploy is made of. Passwords never reach the browser. */
+export interface ServiceSpec {
+  kind: "app" | "database";
+  source: "git" | "docker";
+  image?: string;
+  repo?: string;
+  branch?: string;
+  buildPath?: string;
+  sshKeyId?: string | null;
+  watchPaths?: string[];
+  submodules?: boolean;
+  port?: number;
+  engine?: DbEngine;
+  dbUser?: string;
+  dbName?: string;
+  externalPort?: number | null;
+}
+
 export interface ServiceView {
   id: string;
   name: string;
+  environmentId: string;
   desired: string;
   deployable: boolean;
   dependsOn: string[];
   kind: ServiceKind;
+  engine: DbEngine | null;
+  /** True when the service was created in Reploy rather than read from a compose file. */
+  created: boolean;
+  spec: ServiceSpec | null;
+  autodeploy: boolean;
+  cleanCache: boolean;
+  createdAt: number;
   envDirty: boolean;
   status: string;
   containers: ContainerView[];
@@ -95,6 +130,7 @@ export interface DeploymentView {
   services: string[];
   commitBefore: string | null;
   commitAfter: string | null;
+  title: string | null;
   error: string | null;
   rollbackOf: string | null;
   startedAt: number;
@@ -109,6 +145,10 @@ export interface ProjectView {
   adopted: boolean;
   gitPull: boolean;
   backupCmd: string | null;
+  description: string | null;
+  tags: string[];
+  retention: number;
+  environments: Environment[];
   status: string;
   deploying: boolean;
   services: ServiceView[];
@@ -118,8 +158,15 @@ export interface ProjectView {
 export interface ProjectSummary {
   id: string;
   name: string;
+  adopted: boolean;
+  gitPull: boolean;
+  backupCmd: string | null;
+  retention: number;
+  description: string | null;
+  tags: string[];
   workdir: string;
   status: string;
+  environments: Environment[];
   services: { id: string; name: string; status: string; kind: ServiceKind }[];
   createdAt: number;
   lastDeployment: DeploymentView | null;
@@ -128,10 +175,18 @@ export interface ProjectSummary {
 export function ago(ms: number | null | undefined): string {
   if (!ms) return "";
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? "" : "s"} ago`;
   if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
+  if (s < 3600) return n(Math.floor(s / 60), "minute");
+  if (s < 86400) return n(Math.floor(s / 3600), "hour");
+  return n(Math.floor(s / 86400), "day");
+}
+
+/** 198 seconds -> "3m 18s" */
+export function took(from: number, to: number | null): string {
+  if (!to) return "";
+  const s = Math.max(0, Math.round((to - from) / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
 }
 
 export type ServiceKind = "database" | "proxy" | "tunnel" | "app";

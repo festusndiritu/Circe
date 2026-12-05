@@ -131,6 +131,46 @@ const MIGRATIONS: string[] = [
     finished_at INTEGER
   );
   `,
+  `ALTER TABLE projects ADD COLUMN description TEXT;`,
+  `
+  CREATE TABLE environments (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (project_id, name)
+  );
+  INSERT INTO environments(id, project_id, name, created_at) SELECT 'e_' || id, id, 'production', created_at FROM projects;
+
+  ALTER TABLE services ADD COLUMN environment_id TEXT;
+  UPDATE services SET environment_id = 'e_' || project_id;
+  ALTER TABLE services ADD COLUMN spec TEXT;
+  ALTER TABLE services ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+  UPDATE services SET created_at = (SELECT created_at FROM projects WHERE projects.id = services.project_id);
+  ALTER TABLE services ADD COLUMN autodeploy INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE services ADD COLUMN clean_cache INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE services ADD COLUMN webhook_token TEXT;
+
+  ALTER TABLE projects ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE projects ADD COLUMN retention INTEGER NOT NULL DEFAULT 3;
+  ALTER TABLE deployments ADD COLUMN title TEXT;
+
+  CREATE TABLE shared_vars (
+    environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (environment_id, key)
+  );
+
+  CREATE TABLE ssh_keys (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    private_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path: string): Database {

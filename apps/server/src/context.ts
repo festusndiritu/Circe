@@ -1,3 +1,4 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runDoctor, type Check, type ContainerInfo, type Engine, type Platform, type SecretBox } from "@reploy/core";
 import { Auth } from "./auth.ts";
@@ -6,6 +7,7 @@ import { Cloudflare, type Fetch } from "./cloudflare.ts";
 import { DeployService } from "./deploys.ts";
 import { EnvStore } from "./env.ts";
 import { openDb } from "./db.ts";
+import { Metrics } from "./status.ts";
 import { Store } from "./store.ts";
 
 export const VERSION = "0.2.0";
@@ -28,6 +30,7 @@ export interface Ctx {
   env: EnvStore;
   backups: Backups;
   cloudflare: Cloudflare;
+  metrics: Metrics;
   containers(force?: boolean): Promise<ContainerInfo[]>;
   hostChecks(force?: boolean): Promise<Check[]>;
 }
@@ -52,6 +55,16 @@ export function buildCtx(o: {
   const backups = new Backups(store, o.engine, o.cfg.dataDir, o.rclone);
   backups.failStale();
   const cloudflare = new Cloudflare(store, o.box, o.fetch);
+  const metrics = new Metrics(o.engine, o.cfg.dataDir);
+  deploys.keyFile = async (id) => {
+    const row = store.db.query("SELECT private_key AS k FROM ssh_keys WHERE id=?").get(id) as { k: string } | null;
+    if (!row) throw new Error("the SSH key chosen for this service no longer exists");
+    const dir = join(o.cfg.dataDir, "tmp");
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, `key-${id}-${Date.now()}`);
+    await writeFile(file, (await o.box.open(row.k)).replace(/\r?\n/g, "\n").replace(/\n?$/, "\n"), { mode: 0o600 });
+    return { file, done: () => rm(file, { force: true }) };
+  };
 
   let cache: { at: number; value: ContainerInfo[] } | null = null;
   let inflight: Promise<ContainerInfo[]> | null = null;
@@ -68,6 +81,7 @@ export function buildCtx(o: {
     env,
     backups,
     cloudflare,
+    metrics,
     async containers(force = false) {
       if (!force && cache && Date.now() - cache.at < 2_000) return cache.value;
       inflight ??= o.engine

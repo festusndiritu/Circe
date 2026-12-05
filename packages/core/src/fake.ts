@@ -6,6 +6,7 @@ import {
   type ComposeTarget,
   type ComposeUpOptions,
   type ContainerInfo,
+  type DiskUsage,
   type Engine,
   type EngineEvent,
   type EngineVersion,
@@ -132,6 +133,44 @@ export class FakeEngine implements Engine {
       c.startedAt = this.clock;
     });
   }
+  async removeContainers(names: string[]) {
+    this.calls.push(`rm ${names.join(",")}`);
+    for (const n of names) this.containers.delete(n);
+  }
+  async diskUsage(): Promise<DiskUsage> {
+    return { buildCache: 3.2 * 1024 ** 3, containers: 0.4 * 1024 ** 3, images: 14 * 1024 ** 3, volumes: 4.3 * 1024 ** 3 };
+  }
+
+  /**
+   * Created projects have no seeded spec: learn their services from the last compose file,
+   * which Reploy writes as JSON (valid YAML). Called before every compose operation.
+   */
+  private async learn(t: ComposeTarget) {
+    const file = (t.files ?? []).at(-1);
+    if (!file) return;
+    let doc: any;
+    try {
+      doc = JSON.parse(await Bun.file(file).text());
+    } catch {
+      return;
+    }
+    let m = this.specs.get(t.projectName);
+    if (!m) this.specs.set(t.projectName, (m = new Map()));
+    this.targets.set(t.projectName, t);
+    for (const [name, def] of Object.entries<any>(doc.services ?? {})) {
+      if (m.has(name) || !(def.image || def.build)) continue;
+      const s: FakeServiceSpec = { name, build: !!def.build, image: def.image, healthcheck: !!def.healthcheck };
+      m.set(name, s);
+      const ref = this.imageRef(t.projectName, s);
+      if (!this.images.has(ref)) {
+        const id = this.newId("img");
+        this.images.set(ref, id);
+        this.imageCreated.set(id, this.clock++);
+        this.imageHealth.set(id, "healthy");
+      }
+    }
+  }
+
   async *logs(name: string, opts: { follow?: boolean; signal?: AbortSignal } = {}) {
     yield `${name}: log line 1`;
     yield `${name}: log line 2`;
@@ -198,6 +237,7 @@ export class FakeEngine implements Engine {
 
   readonly compose: ComposeApi = {
     config: async (t: ComposeTarget): Promise<ComposeConfig> => {
+      await this.learn(t);
       const spec = this.specs.get(t.projectName);
       if (!spec) throw new EngineError(`unknown project ${t.projectName}`);
       const services: ComposeConfig["services"] = {};
@@ -217,9 +257,10 @@ export class FakeEngine implements Engine {
       return Object.fromEntries([...(spec?.keys() ?? [])].map((k) => [k, `hash-${k}`]));
     },
 
-    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void) => {
+    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean } = {}) => {
       this.lastTarget = t;
-      this.calls.push(`build ${services.join(",")}`);
+      await this.learn(t);
+      this.calls.push(`build ${services.join(",")}${o.noCache ? " no-cache" : ""}`);
       const spec = this.specs.get(t.projectName);
       for (const name of services) {
         const s = spec?.get(name);
@@ -237,6 +278,7 @@ export class FakeEngine implements Engine {
       this.lastTarget = t;
       this.calls.push(`up ${(o.services ?? ["*"]).join(",")}${o.noRecreate ? " no-recreate" : ""}`);
       if (this.failUp) throw new EngineError("compose up failed (exit 1)", 1);
+      await this.learn(t);
       const spec = this.specs.get(t.projectName);
       if (!spec) throw new EngineError(`unknown project ${t.projectName}`);
       const names = o.services?.length ? o.services : [...spec.keys()];

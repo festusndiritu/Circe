@@ -1,79 +1,191 @@
-import { ArrowLeft, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, Ellipsis, FolderInput, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { ago, api, useLoad, useStatusFeed, type DeploymentView, type ProjectSummary, type ProjectView, type StatusSnapshot } from "@/api";
-import { Blank, Dot, Empty, Field, LogView, Mono, PageHeader, Pending, SearchInput, StatusBadge } from "@/components/common";
+import { Blank, Dot, Empty, Field, IconButton, LogView, Mono, PageHeader, Pending, SearchInput, StatusBadge } from "@/components/common";
 import { useCrumbs } from "@/components/shell";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FilterMenu, Select } from "@/components/ui/dropdown";
+import { useDeploymentLog } from "@/components/deployments";
+import { Stat } from "./service";
+import { DeleteProject, ProjectDialog } from "./project";
+import { DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, FilterMenu, Select } from "@/components/ui/dropdown";
 import { Input } from "@/components/ui/input";
 import { err, go, matches, options, passes } from "./shared";
 
-export function Projects() {
-  const { data, error } = useLoad<ProjectSummary[]>(() => api("/api/projects"));
-  const [live, setLive] = useState<Record<string, StatusSnapshot>>({});
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState("name");
-  const [status, setStatus] = useState<string[]>([]);
-  useStatusFeed((list) => setLive(Object.fromEntries(list.map((p) => [p.id, p]))));
-  useCrumbs([{ label: "Projects" }]);
-  if (!data) return <Pending error={error} />;
+const WEEK = 7 * 864e5;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const KIND_LABEL: Record<string, string> = { app: "app", database: "database", proxy: "proxy", tunnel: "tunnel" };
 
-  const rows = data.map((p) => ({ ...p, status: live[p.id]?.deploying ? "building" : (live[p.id]?.status ?? p.status) }));
-  const shown = rows
-    .filter((p) => matches(q, p.name, p.workdir) && passes(status, p.status))
-    .sort((a, b) => (sort === "recent" ? (b.lastDeployment?.startedAt ?? 0) - (a.lastDeployment?.startedAt ?? 0) : a.name.localeCompare(b.name)));
+/** The landing page: totals, live service health and the latest deploys. */
+export function Home() {
+  const projects = useLoad<ProjectSummary[]>(() => api("/api/projects"));
+  const deploys = useLoad<(DeploymentView & { projectName: string })[]>(() => api("/api/deployments"));
+  const [live, setLive] = useState<Record<string, StatusSnapshot>>({});
+  useStatusFeed((list) => setLive(Object.fromEntries(list.map((p) => [p.id, p]))));
+  useCrumbs([{ label: "Home" }]);
+  if (!projects.data || !deploys.data) return <Pending error={projects.error ?? deploys.error} />;
+
+  const services = projects.data.flatMap((p) => p.services.map((s) => ({ ...s, status: live[p.id]?.services.find((x) => x.id === s.id)?.status ?? s.status })));
+  const count = (...states: string[]) => services.filter((s) => states.includes(s.status)).length;
+  const kinds = Object.entries(KIND_LABEL)
+    .map(([k, word]) => [services.filter((s) => s.kind === k).length, word] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, word]) => plural(n, word))
+    .join(" · ");
+  const recent = deploys.data.filter((d) => d.startedAt > Date.now() - WEEK);
+  const failed = recent.filter((d) => d.status === "failed").length;
 
   return (
     <>
-      <PageHeader title="Projects" sub="Everything Reploy manages on this PC.">
+      <PageHeader title="Welcome back">
         <Button asChild>
-          <a href="#/adopt">
-            <Plus /> Adopt project
+          <a href="#/projects">
+            Go to projects <ArrowRight />
           </a>
         </Button>
       </PageHeader>
+      <div className="grid gap-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Projects" value={String(projects.data.length)} sub={plural(services.length, "service") + " in total"} />
+          <Stat label="Services" value={String(services.length)} sub={kinds || "Nothing adopted yet"} />
+          <Stat label="Deploys / 7d" value={String(recent.length)} sub={recent.length ? (failed ? `${failed} failed` : "None failed") : "No deploys this week"} />
+          <Card className="gap-2 p-4">
+            <p className="text-xs font-medium text-muted-foreground">Status</p>
+            {[
+              ["running", "running", count("running", "starting")],
+              ["errored", "failed", count("unhealthy", "restarting")],
+              ["idle", "stopped", count("stopped", "missing")],
+            ].map(([label, tone, n]) => (
+              <p key={label} className="flex items-center gap-2 text-sm">
+                <Dot status={tone as string} />
+                <span className="w-6 font-semibold tabular-nums">{n}</span>
+                <span className="text-muted-foreground">{label}</span>
+              </p>
+            ))}
+          </Card>
+        </div>
+        <Card className="gap-0 p-0">
+          <div className="flex items-center justify-between border-b px-5 py-3">
+            <h2 className="font-semibold">Recent deployments</h2>
+            <a href="#/deployments" className="text-xs text-muted-foreground hover:text-foreground">
+              view all
+            </a>
+          </div>
+          {deploys.data.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-muted-foreground">No deployments yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {deploys.data.slice(0, 8).map((d) => (
+                <li key={d.id} className="flex items-center gap-3 px-5 py-3 text-sm">
+                  <Dot status={d.status} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{d.kind === "rollback" ? "Rollback" : d.services.join(", ") || "All services"}</p>
+                    <p className="truncate text-xs text-muted-foreground">{d.projectName}</p>
+                  </div>
+                  <span className="hidden text-xs capitalize text-muted-foreground sm:inline">{d.status.replace(/_/g, " ")}</span>
+                  <span className="whitespace-nowrap text-xs text-muted-foreground">{ago(d.startedAt)}</span>
+                  <a href={`#/d/${d.id}`} className="text-xs text-muted-foreground hover:text-foreground">
+                    logs
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
+
+export function Projects() {
+  const { data, error, reload } = useLoad<ProjectSummary[]>(() => api("/api/projects"));
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [tags, setTags] = useState<string[]>([]);
+  const [dialog, setDialog] = useState<ProjectSummary | "new" | null>(null);
+  const [removing, setRemoving] = useState<ProjectSummary | null>(null);
+  useCrumbs([{ label: "Projects" }]);
+  if (!data) return <Pending error={error} />;
+
+  const SORTS: Record<string, (a: ProjectSummary, b: ProjectSummary) => number> = {
+    newest: (a, b) => b.createdAt - a.createdAt,
+    oldest: (a, b) => a.createdAt - b.createdAt,
+    name: (a, b) => a.name.localeCompare(b.name),
+    deployed: (a, b) => (b.lastDeployment?.startedAt ?? 0) - (a.lastDeployment?.startedAt ?? 0),
+  };
+  const shown = data.filter((p) => matches(q, p.name, p.description ?? "", p.tags.join(" ")) && (tags.length === 0 || p.tags.some((t) => tags.includes(t)))).sort(SORTS[sort]);
+
+  return (
+    <>
+      <PageHeader title={<><FolderInput className="size-6" /> Projects</>} sub="Create and manage your projects">
+        <Button variant="outline" asChild>
+          <a href="#/adopt">Adopt project</a>
+        </Button>
+        <Button onClick={() => setDialog("new")}>
+          <Plus /> Create Project
+        </Button>
+      </PageHeader>
       {data.length === 0 ? (
-        <Empty title="Nothing here yet">
-          <p>Reploy can take over a compose project that is already running, without restarting it.</p>
+        <Empty title="No projects yet">
+          <p>Create a project and add services to it, or adopt a compose project that is already running. Adopting does not restart anything.</p>
+          <Button onClick={() => setDialog("new")}>
+            <Plus /> Create Project
+          </Button>
         </Empty>
       ) : (
         <div className="grid gap-4">
           <div className="flex flex-wrap gap-2">
             <SearchInput value={q} onChange={setQ} placeholder="Filter projects..." />
-            <Select prefix="Sort:" value={sort} onChange={setSort} options={[{ value: "name", label: "Name" }, { value: "recent", label: "Recently deployed" }]} />
-            <FilterMenu label="statuses" options={options(rows.map((p) => p.status))} selected={status} onChange={setStatus} />
+            <FilterMenu label="tags" options={options(data.flatMap((p) => p.tags))} selected={tags} onChange={setTags} />
+            <Select value={sort} onChange={setSort} options={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "name", label: "Name (A-Z)" }, { value: "deployed", label: "Recently deployed" }]} />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {shown.map((p) => (
-              <a key={p.id} href={`#/p/${p.id}`} className="group rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                <Card className="h-full gap-3 transition-colors group-hover:border-foreground/30">
-                  <CardHeader className="flex-row items-center justify-between gap-2">
-                    <CardTitle className="truncate text-base">{p.name}</CardTitle>
-                    <StatusBadge status={p.status} />
-                  </CardHeader>
-                  <CardContent className="grid gap-3">
-                    <Mono className="truncate">{p.workdir}</Mono>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      {p.services.map((s) => (
-                        <span key={s.id} className="inline-flex items-center gap-1.5">
-                          <Dot status={live[p.id]?.services.find((x) => x.id === s.id)?.status ?? s.status} />
-                          {s.name}
-                        </span>
+              <Card key={p.id} className="relative justify-between gap-6 p-5 transition-colors hover:border-foreground/30">
+                <div className="min-w-0 pr-8">
+                  <a href={`#/p/${p.id}`} className="flex items-center gap-2 font-semibold outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50">
+                    <FolderInput aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{p.name}</span>
+                  </a>
+                  <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{p.description ?? <Mono className="break-all">{p.workdir}</Mono>}</p>
+                  {p.tags.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {p.tags.map((t) => (
+                        <Badge key={t}>{t}</Badge>
                       ))}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {p.lastDeployment ? `Last deploy ${ago(p.lastDeployment.startedAt)}: ${p.lastDeployment.status.replace("_", " ")}` : "No deployments yet"}
-                    </p>
-                  </CardContent>
-                </Card>
-              </a>
+                  ) : null}
+                </div>
+                <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Created {ago(p.createdAt)}</span>
+                  <span className="font-medium text-foreground">{plural(p.services.length, "service")}</span>
+                </div>
+                <DropdownMenu>
+                  <DropdownTrigger asChild>
+                    <IconButton label={`Actions for ${p.name}`} className="absolute right-3 top-3 z-10 size-8">
+                      <Ellipsis />
+                    </IconButton>
+                  </DropdownTrigger>
+                  <DropdownContent align="end">
+                    <DropdownItem onSelect={() => setDialog(p)}>
+                      <Pencil /> Edit
+                    </DropdownItem>
+                    <DropdownSeparator />
+                    <DropdownItem destructive onSelect={() => setRemoving(p)}>
+                      <Trash2 /> {p.adopted ? "Stop managing" : "Delete"}
+                    </DropdownItem>
+                  </DropdownContent>
+                </DropdownMenu>
+              </Card>
             ))}
           </div>
           {shown.length === 0 ? <Blank>No project matches these filters.</Blank> : null}
         </div>
       )}
+      {dialog ? <ProjectDialog project={dialog === "new" ? null : dialog} onClose={() => setDialog(null)} onSaved={reload} /> : null}
+      <DeleteProject project={removing} onClose={() => setRemoving(null)} onDone={reload} />
     </>
   );
 }
@@ -100,7 +212,7 @@ export function Adopt() {
     }
   }
 
-  useCrumbs([{ label: "Projects", href: "#/" }, { label: "Adopt" }]);
+  useCrumbs([{ label: "Projects", href: "#/projects" }, { label: "Adopt" }]);
   if (!data) return <Pending error={error} />;
   return (
     <>
@@ -148,33 +260,14 @@ export function Adopt() {
 }
 
 
-type Line = { ts?: number; text: string };
 
 export function Deployment({ id }: { id: string }) {
-  const [lines, setLines] = useState<Line[]>([]);
-  const [status, setStatus] = useState("queued");
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const { lines, status, error, done } = useDeploymentLog(id);
   const { data } = useLoad<DeploymentView>(() => api(`/api/deployments/${id}`), [id, done]);
-
-  useEffect(() => {
-    setLines([]);
-    setDone(false);
-    const es = new EventSource(`/api/deployments/${id}/stream`);
-    es.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.type === "line") return setLines((l) => [...l, { ts: m.ts, text: m.line }]);
-      setStatus(m.status);
-      setError(m.error ?? null);
-      if (m.done) (setDone(true), es.close());
-    };
-    es.onerror = () => es.close();
-    return () => es.close();
-  }, [id]);
 
   const { data: project } = useLoad<ProjectView | null>(() => (data ? api(`/api/projects/${data.projectId}`) : Promise.resolve(null)), [data?.projectId]);
   useCrumbs([
-    { label: "Projects", href: "#/" },
+    { label: "Projects", href: "#/projects" },
     ...(project ? [{ label: project.name, href: `#/p/${project.id}` }] : []),
     { label: `Deployment ${id.slice(-6)}` },
   ]);

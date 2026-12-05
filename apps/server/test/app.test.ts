@@ -123,6 +123,16 @@ describe("projects", () => {
     expect((await s.req("/api/projects/adopt", { body: { name: "nope" } })).status).toBe(404);
   });
 
+  test("a project description can be set, trimmed and cleared", async () => {
+    const { id } = await s.json("/api/projects/adopt", { body: { name: "pava" } });
+    expect((await s.json(`/api/projects/${id}`)).description).toBeNull();
+    await s.req(`/api/projects/${id}`, { method: "PATCH", body: { description: "  Hardware store ERP  " } });
+    expect((await s.json(`/api/projects/${id}`)).description).toBe("Hardware store ERP");
+    expect((await s.json("/api/projects"))[0].description).toBe("Hardware store ERP");
+    await s.req(`/api/projects/${id}`, { method: "PATCH", body: { description: "" } });
+    expect((await s.json(`/api/projects/${id}`)).description).toBeNull();
+  });
+
   test("stop and start a single service, then the whole project", async () => {
     const { id } = await s.json("/api/projects/adopt", { body: { name: "pava" } });
     const p = await s.json(`/api/projects/${id}`);

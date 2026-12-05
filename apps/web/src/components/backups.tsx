@@ -141,7 +141,7 @@ export function JobDialog({ job, services, onClose, onSaved }: { job: BackupJob 
   );
 }
 
-function RestoreDialog({ run, onClose, onDone }: { run: BackupRun; onClose: () => void; onDone: () => void }) {
+export function RestoreDialog({ run, onClose, onDone }: { run: BackupRun; onClose: () => void; onDone: () => void }) {
   const [mode, setMode] = useState("new");
   const [database, setDatabase] = useState(`${run.database}_restore`);
   const [password, setPassword] = useState("");

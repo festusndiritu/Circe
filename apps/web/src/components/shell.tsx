@@ -1,17 +1,21 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
-import { Activity, Archive, ChevronDown, ChevronRight, ChevronsUpDown, Database, Globe, History, Layers, LogOut, Menu, PanelLeft, Rocket, Server, Settings, UserRound } from "lucide-react";
+import { Activity, Box, Check, ChevronDown, ChevronRight, ChevronsUpDown, ClipboardList, House, KeyRound, Layers, LogOut, Menu, PanelLeft, Rocket, Search, Server, UserRound, X } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Logo, ThemeSwitch } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { DropdownContent, DropdownItem, DropdownMenu, DropdownTrigger } from "@/components/ui/dropdown";
+import { api } from "@/api";
 import { cn } from "@/lib/utils";
 
 export interface Crumb {
   label: string;
   href?: string;
-  /** Siblings, shown in a switcher next to the crumb. */
-  menu?: { label: string; href: string }[];
+  /** Siblings, shown in a searchable switcher next to the crumb. */
+  menu?: { label: string; href: string; current?: boolean }[];
+  /** Name of what the switcher finds, for its search box: "Find {find}..." */
+  find?: string;
+  /** Adds a close button after the crumb that goes here. */
+  close?: string;
 }
 
 const CrumbContext = createContext<(c: Crumb[]) => void>(() => {});
@@ -27,20 +31,20 @@ const NAV = [
   {
     group: "Home",
     items: [
-      { to: "", label: "Projects", icon: Layers, also: ["p", "s", "adopt"] },
+      { to: "", label: "Home", icon: House },
+      { to: "projects", label: "Projects", icon: Layers, also: ["p", "s", "adopt"] },
       { to: "deployments", label: "Deployments", icon: Rocket, also: ["d"] },
-      { to: "databases", label: "Databases", icon: Database },
-      { to: "backups", label: "Backups", icon: Archive },
-      { to: "domains", label: "Domains", icon: Globe },
       { to: "monitoring", label: "Monitoring", icon: Activity },
+      { to: "containers", label: "Containers", icon: Box },
     ],
   },
   {
-    group: "System",
+    group: "Settings",
     items: [
       { to: "host", label: "This PC", icon: Server },
-      { to: "activity", label: "Activity", icon: History },
-      { to: "settings", label: "Settings", icon: Settings },
+      { to: "profile", label: "Profile", icon: UserRound },
+      { to: "audit", label: "Audit Logs", icon: ClipboardList },
+      { to: "ssh-keys", label: "SSH Keys", icon: KeyRound },
     ],
   },
 ];
@@ -85,7 +89,7 @@ function AccountMenu({ user, rail }: { user: User; rail: boolean }) {
             </div>
           </div>
           <div className="my-1 h-px bg-border" />
-          <a href="#/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-2 py-2 text-sm outline-none hover:bg-muted focus-visible:bg-muted">
+          <a href="#/profile" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-2 py-2 text-sm outline-none hover:bg-muted focus-visible:bg-muted">
             <UserRound className="size-4" /> Profile and password
           </a>
           <div className="my-1 h-px bg-border" />
@@ -135,6 +139,72 @@ function Sidebar({ route, user, rail }: { route: string; user: User; rail: boole
   );
 }
 
+/** Chevron next to a crumb: opens a box that searches the siblings and ticks the current one. */
+function CrumbMenu({ crumb }: { crumb: Crumb }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const rows = (crumb.menu ?? []).filter((m) => m.label.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), setQ(""))}>
+      <Popover.Trigger asChild>
+        <Button variant="ghost" size="icon" className="size-6" aria-label={`Switch from ${crumb.label}`}>
+          <ChevronDown />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={8} collisionPadding={8} className="z-[60] w-72 rounded-xl border bg-card p-1.5 shadow-xl outline-none">
+          <div className="relative mb-1">
+            <Search aria-hidden className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={`Find ${crumb.find ?? "item"}...`}
+              aria-label={`Find ${crumb.find ?? "item"}`}
+              className="h-9 w-full rounded-md bg-muted/60 pl-8 pr-10 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+            <kbd className="pointer-events-none absolute right-2 top-2 rounded border bg-background px-1.5 text-[10px] leading-5 text-muted-foreground">Esc</kbd>
+          </div>
+          <div className="max-h-64 overflow-y-auto">
+            {rows.map((m) => (
+              <a key={m.href} href={m.href} onClick={() => setOpen(false)} className={cn("flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-sm outline-none hover:bg-muted focus-visible:bg-muted", m.current && "bg-muted font-medium")}>
+                <span className="truncate">{m.label}</span>
+                {m.current ? <Check className="size-4 shrink-0" /> : null}
+              </a>
+            ))}
+            {rows.length === 0 ? <p className="px-2.5 py-2 text-sm text-muted-foreground">Nothing matches.</p> : null}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Time on the machine that runs Reploy, which is what schedules and logs use. */
+function ServerClock() {
+  const [skew, setSkew] = useState<{ offset: number; tz: number } | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    api<{ now: number; tzOffsetMin: number }>("/api/ping")
+      .then((p) => setSkew({ offset: p.now - Date.now(), tz: p.tzOffsetMin }))
+      .catch(() => {});
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!skew) return null;
+  const d = new Date(Date.now() + skew.offset + skew.tz * 60_000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const zone = `UTC${skew.tz < 0 ? "-" : "+"}${two(Math.floor(Math.abs(skew.tz) / 60))}:${two(Math.abs(skew.tz) % 60)}`;
+  return (
+    <div className="ml-auto hidden shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs sm:flex" title="Time on the machine running Reploy">
+      <span>
+        Server Time: <span className="tabular-nums">{`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`}</span>
+      </span>
+      <span className="text-muted-foreground">{zone}</span>
+    </div>
+  );
+}
+
 function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
@@ -153,21 +223,11 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
                   {c.label}
                 </span>
               )}
-              {c.menu && c.menu.length > 1 ? (
-                <DropdownMenu>
-                  <DropdownTrigger asChild>
-                    <Button variant="ghost" size="icon" className="size-6" aria-label={`Switch from ${c.label}`}>
-                      <ChevronDown />
-                    </Button>
-                  </DropdownTrigger>
-                  <DropdownContent align="start">
-                    {c.menu.map((m) => (
-                      <DropdownItem key={m.href} asChild>
-                        <a href={m.href}>{m.label}</a>
-                      </DropdownItem>
-                    ))}
-                  </DropdownContent>
-                </DropdownMenu>
+              {c.menu && c.menu.length > 0 ? <CrumbMenu crumb={c} /> : null}
+              {c.close ? (
+                <a href={c.close} aria-label={`Close ${c.label}`} title="Close" className="ml-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <X className="size-4" />
+                </a>
               ) : null}
             </li>
           );
@@ -222,6 +282,7 @@ export function Shell({ route, hash, user, children }: { route: string; hash: st
                 </Button>
                 <div className="h-5 w-px bg-border" />
                 <Breadcrumbs crumbs={crumbs} />
+                <ServerClock />
               </header>
               <main className="flex-1 overflow-y-auto p-4 md:p-6">
                 <div className="mx-auto w-full max-w-7xl">{children}</div>

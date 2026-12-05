@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { findServiceContainers } from "./adopt.ts";
 import { run } from "./proc.ts";
 import type { ComposeTarget, Engine } from "./types.ts";
@@ -12,11 +15,46 @@ export type DeployStatus =
   | "failed"
   | "rolled_back";
 
+export interface GitSource {
+  url: string;
+  branch: string;
+  /** Private key file used for this clone, if any. */
+  keyFile?: string;
+  submodules?: boolean;
+}
+
 export interface GitProvider {
   pull(dir: string): Promise<{ before: string; after: string }>;
+  /** Clone `src` into `dir`, or bring an existing clone to the tip of the branch. */
+  sync?(dir: string, src: GitSource): Promise<{ before: string; after: string; title: string }>;
 }
 
 export class GitCli implements GitProvider {
+  async sync(dir: string, src: GitSource) {
+    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: "0" };
+    if (src.keyFile) env.GIT_SSH_COMMAND = `ssh -i "${src.keyFile}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`;
+    const git = async (args: string[], what: string) => {
+      const r = await run("git", args, { env, timeoutMs: 10 * 60_000 });
+      if (r.code !== 0) throw new Error(`${what} failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
+      return r.stdout.trim();
+    };
+    const cloned = existsSync(join(dir, ".git"));
+    let before = "";
+    if (cloned) {
+      before = await git(["-C", dir, "rev-parse", "HEAD"], "git rev-parse");
+      await git(["-C", dir, "remote", "set-url", "origin", src.url], "git remote");
+      await git(["-C", dir, "fetch", "--depth", "50", "origin", src.branch], "git fetch");
+      await git(["-C", dir, "reset", "--hard", "FETCH_HEAD"], "git reset");
+    } else {
+      await mkdir(dirname(dir), { recursive: true });
+      await git(["clone", "--branch", src.branch, "--single-branch", "--depth", "50", src.url, dir], "git clone");
+    }
+    if (src.submodules) await git(["-C", dir, "submodule", "update", "--init", "--recursive"], "git submodule");
+    const after = await git(["-C", dir, "rev-parse", "HEAD"], "git rev-parse");
+    const title = await git(["-C", dir, "log", "-1", "--format=%s"], "git log");
+    return { before, after, title };
+  }
+
   async pull(dir: string) {
     const head = async () => (await run("git", ["-C", dir, "rev-parse", "HEAD"])).stdout.trim();
     const before = await head();
@@ -78,6 +116,8 @@ export interface DeployRequest {
   /** Services to build and replace. */
   services: string[];
   pull: boolean;
+  /** Build without the layer cache. */
+  noCache?: boolean;
 }
 
 export interface RollbackRequest {
@@ -199,7 +239,7 @@ async function applyRetention(
   }
 }
 
-type Mode = { kind: "deploy"; pull: boolean } | { kind: "rollback"; targetDeployId: string };
+type Mode = { kind: "deploy"; pull: boolean; noCache?: boolean } | { kind: "rollback"; targetDeployId: string };
 
 async function execute(
   req: { deployId: string; target: ComposeTarget; services: string[] },
@@ -269,7 +309,7 @@ async function execute(
       await hooks.setStatus("building");
       log(`building ${req.services.join(", ")}`);
       try {
-        await engine.compose.build(req.target, req.services, log);
+        await engine.compose.build(req.target, req.services, log, { noCache: mode.kind === "deploy" && mode.noCache });
       } catch (e) {
         return await fail(`build failed, the running version was not touched: ${(e as Error).message}`);
       }
@@ -337,7 +377,7 @@ async function execute(
 }
 
 export function runDeploy(req: DeployRequest, deps: DeployDeps, hooks: DeployHooks, options?: Partial<DeployOptions>) {
-  return execute(req, { kind: "deploy", pull: req.pull }, deps, hooks, options);
+  return execute(req, { kind: "deploy", pull: req.pull, noCache: req.noCache }, deps, hooks, options);
 }
 
 export function runRollback(req: RollbackRequest, deps: DeployDeps, hooks: DeployHooks, options?: Partial<DeployOptions>) {

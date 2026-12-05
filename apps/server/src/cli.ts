@@ -154,7 +154,10 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
     deployService: fake
       ? (store, eng) =>
           new DeployService(store, eng, {
-            git: { pull: async () => ({ before: "1111111111111111", after: "2222222222222222" }) },
+            git: {
+              pull: async () => ({ before: "1111111111111111", after: "2222222222222222" }),
+              sync: async () => ({ before: "1111111111111111", after: "2222222222222222", title: "Update README.md" }),
+            },
             runShell: async () => {},
             deploy: { healthPollMs: 500, stableMs: 1500 },
           })
@@ -191,6 +194,8 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
       for (const e of r.errors) log(`reconcile error: ${e}`);
     })();
   }
+
+  ctx.metrics.start();
 
   // Scheduled backups. A missed run (PC off) is picked up on the next tick.
   setInterval(() => void ctx.backups.tick().catch((e) => log(`backup scheduler: ${(e as Error).message}`)), 60_000);

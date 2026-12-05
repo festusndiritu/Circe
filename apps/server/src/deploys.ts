@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   GitCli,
   ProjectLocks,
@@ -54,6 +56,9 @@ export class DeployService {
   /** Adds stored environment variables to a compose target. Set by the context. */
   prepare: (p: ProjectRow) => Promise<ComposeTarget> = async (p) => targetOf(p);
 
+  /** Private key file for a stored SSH key, and how to delete it again. Set by the context. */
+  keyFile: (id: string) => Promise<{ file: string; done: () => Promise<void> } | null> = async () => null;
+
   /** Resolves when no deployment is in flight. For tests and clean shutdown. */
   async idle() {
     while (this.running.size) await Promise.allSettled([...this.running]);
@@ -73,7 +78,7 @@ export class DeployService {
   /** Creates the deployment record and starts it in the background. */
   start(
     project: ProjectRow,
-    o: { kind: "deploy" | "rollback"; services?: string[]; targetDeployId?: string },
+    o: { kind: "deploy" | "rollback"; services?: string[]; targetDeployId?: string; /** Fetch new code first. Default: yes. */ pull?: boolean; noCache?: boolean },
   ): DeploymentRow {
     const all = this.store.listServices(project.id);
     const services = o.services?.length ? o.services : all.filter((s) => s.deployable).map((s) => s.name);
@@ -84,12 +89,36 @@ export class DeployService {
     if (this.locks.isHeld(project.name)) throw new Error("another deployment of this project is already running");
 
     const dep = this.store.createDeployment({ projectId: project.id, kind: o.kind, services, rollbackOf: o.targetDeployId });
-    const p = this.execute(project, dep, o.targetDeployId).finally(() => this.running.delete(p));
+    const noCache = o.noCache ?? all.some((s) => services.includes(s.name) && s.cleanCache);
+    const p = this.execute(project, dep, o.targetDeployId, { pull: o.pull !== false, noCache }).finally(() => this.running.delete(p));
     this.running.add(p);
     return dep;
   }
 
-  private async execute(project: ProjectRow, dep: DeploymentRow, targetDeployId?: string) {
+  /** Clone or update the repositories of services created from Git. Returns what the deployment should record. */
+  private async fetchSources(project: ProjectRow, dep: DeploymentRow, pull: boolean, log: (l: string) => void) {
+    const git = this.opts.git ?? new GitCli();
+    if (!git.sync) throw new Error("this Git provider cannot clone repositories");
+    let first: { before: string; after: string; title: string } | null = null;
+    for (const s of this.store.listServices(project.id)) {
+      const spec = s.spec;
+      if (!dep.services.includes(s.name) || spec?.source !== "git" || !spec.repo) continue;
+      const dir = join(project.workdir, s.name);
+      if (!pull && existsSync(join(dir, ".git"))) continue;
+      const key = spec.sshKeyId ? await this.keyFile(spec.sshKeyId) : null;
+      try {
+        log(`${s.name}: fetching ${spec.repo} (${spec.branch || "main"})`);
+        const r = await git.sync(dir, { url: spec.repo, branch: spec.branch || "main", keyFile: key?.file, submodules: spec.submodules });
+        log(r.before === r.after ? `${s.name}: already at ${r.after.slice(0, 8)}` : `${s.name}: ${r.before ? r.before.slice(0, 8) + " -> " : ""}${r.after.slice(0, 8)}  ${r.title}`);
+        first ??= r;
+      } finally {
+        await key?.done();
+      }
+    }
+    return first;
+  }
+
+  private async execute(project: ProjectRow, dep: DeploymentRow, targetDeployId?: string, how: { pull: boolean; noCache: boolean } = { pull: true, noCache: false }) {
     const log = (line: string) => {
       const ts = (this.opts.now ?? Date.now)();
       const seq = this.store.appendLog(dep.id, line);
@@ -120,13 +149,27 @@ export class DeployService {
     };
     try {
       const target = await this.prepare(project);
+      const options = { retention: project.retention, ...this.opts.deploy };
       if (dep.kind === "deploy") {
-        const r = await runDeploy({ deployId: dep.id, target, services: dep.services, pull: project.gitPull }, deps, hooks, this.opts.deploy);
+        let pull = project.gitPull && how.pull;
+        if (this.store.listServices(project.id).some((s) => dep.services.includes(s.name) && s.spec?.source === "git")) {
+          hooks.setStatus("fetching");
+          try {
+            const src = await this.fetchSources(project, dep, how.pull, log);
+            if (src) this.store.updateDeployment(dep.id, { commitBefore: src.before || src.after, commitAfter: src.after, title: src.title });
+          } catch (e) {
+            log((e as Error).message);
+            hooks.setStatus("failed", { error: (e as Error).message });
+            return;
+          }
+        }
+        if (!project.adopted) pull = false;
+        const r = await runDeploy({ deployId: dep.id, target, services: dep.services, pull, noCache: how.noCache }, deps, hooks, options);
         if (r.status === "live") {
           for (const s of this.store.listServices(project.id)) if (dep.services.includes(s.name)) this.store.updateService(s.id, { envDirty: false });
         }
       } else {
-        await runRollback({ deployId: dep.id, target, services: dep.services, targetDeployId: targetDeployId! }, deps, hooks, this.opts.deploy);
+        await runRollback({ deployId: dep.id, target, services: dep.services, targetDeployId: targetDeployId! }, deps, hooks, options);
       }
     } catch (e) {
       log(`unexpected error: ${(e as Error).message}`);

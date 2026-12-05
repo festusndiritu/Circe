@@ -72,6 +72,13 @@ export interface ImageEntry {
   created: number;
 }
 
+export interface DiskUsage {
+  buildCache: number;
+  containers: number;
+  images: number;
+  volumes: number;
+}
+
 export interface EngineEvent {
   type: string;
   action: string;
@@ -96,7 +103,11 @@ export interface Engine {
   stopContainers(names: string[]): Promise<void>;
   restartContainers(names: string[]): Promise<void>;
   /** Follow or read logs. Stops when `signal` aborts. */
-  logs(name: string, opts?: { follow?: boolean; tail?: number; signal?: AbortSignal }): AsyncIterable<string>;
+  logs(name: string, opts?: { follow?: boolean; tail?: number; sinceSec?: number; signal?: AbortSignal }): AsyncIterable<string>;
+  /** Stop and delete containers. Volumes are left alone. */
+  removeContainers(names: string[]): Promise<void>;
+  /** Space used by build cache, containers, images and volumes, in bytes. */
+  diskUsage(): Promise<DiskUsage>;
   events(signal?: AbortSignal): AsyncIterable<EngineEvent>;
   tagImage(source: string, target: string): Promise<void>;
   removeImage(ref: string): Promise<void>;
@@ -122,7 +133,7 @@ export interface ComposeApi {
   config(t: ComposeTarget): Promise<ComposeConfig>;
   /** Map of service -> config hash, to tell whether `up` would recreate a container. */
   configHashes(t: ComposeTarget): Promise<Record<string, string>>;
-  build(t: ComposeTarget, services: string[], onLine?: (line: string) => void): Promise<void>;
+  build(t: ComposeTarget, services: string[], onLine?: (line: string) => void, o?: { noCache?: boolean }): Promise<void>;
   up(t: ComposeTarget, o?: ComposeUpOptions): Promise<void>;
 }
 

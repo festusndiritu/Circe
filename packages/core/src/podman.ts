@@ -8,6 +8,7 @@ import {
   type ContainerInfo,
   type ContainerState,
   type ContainerStats,
+  type DiskUsage,
   type Engine,
   type EngineEvent,
   type EngineVersion,
@@ -128,8 +129,35 @@ export class PodmanEngine implements Engine {
     if (names.length) await this.must(["restart", ...names], "podman restart");
   }
 
-  async *logs(name: string, opts: { follow?: boolean; tail?: number; signal?: AbortSignal } = {}) {
+  async removeContainers(names: string[]) {
+    if (names.length) await this.must(["rm", "-f", ...names], "podman rm");
+  }
+
+  /** `podman system df --format json` rows: Type, Size, Reclaimable. Docker-style names are accepted too. */
+  async diskUsage(): Promise<DiskUsage> {
+    const out: DiskUsage = { buildCache: 0, containers: 0, images: 0, volumes: 0 };
+    const r = await run(this.bin, ["system", "df", "--format", "json"], { timeoutMs: 60_000 });
+    if (r.code !== 0) return out;
+    let rows: any[] = [];
+    try {
+      const j = JSON.parse(r.stdout || "[]");
+      rows = Array.isArray(j) ? j : [];
+    } catch {}
+    for (const x of rows) {
+      const type = String(x.Type ?? x.type ?? "").toLowerCase();
+      const raw = x.RawSize ?? x.Size ?? x.size ?? 0;
+      const size = typeof raw === "number" ? raw : parseSize(String(raw));
+      if (type.includes("image")) out.images = size;
+      else if (type.includes("container")) out.containers = size;
+      else if (type.includes("volume")) out.volumes = size;
+      else if (type.includes("cache")) out.buildCache = size;
+    }
+    return out;
+  }
+
+  async *logs(name: string, opts: { follow?: boolean; tail?: number; sinceSec?: number; signal?: AbortSignal } = {}) {
     const args = ["logs", "--timestamps", "--tail", String(opts.tail ?? 200)];
+    if (opts.sinceSec) args.push("--since", `${Math.round(opts.sinceSec)}s`);
     if (opts.follow) args.push("--follow");
     args.push(name);
     yield* streamLines(this.bin, args, { signal: opts.signal });
@@ -217,8 +245,8 @@ export class PodmanEngine implements Engine {
       return out;
     },
 
-    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void) => {
-      const r = await run(this.bin, [...composeArgs(t), "build", ...services], { cwd: t.workdir, env: t.env, onLine });
+    build: async (t: ComposeTarget, services: string[], onLine?: (l: string) => void, o: { noCache?: boolean } = {}) => {
+      const r = await run(this.bin, [...composeArgs(t), "build", ...(o.noCache ? ["--no-cache"] : []), ...services], { cwd: t.workdir, env: t.env, onLine });
       if (r.code !== 0) throw new EngineError(`compose build failed (exit ${r.code})`, r.code, r.stderr);
     },
 

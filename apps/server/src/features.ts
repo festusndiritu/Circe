@@ -1,9 +1,13 @@
 import type { Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
-import { findServiceContainers, newId } from "@reploy/core";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findServiceContainers, newId, run } from "@reploy/core";
 import { MIN_PASSWORD } from "./auth.ts";
 import type { Ctx } from "./context.ts";
-import { ENV_KEY, parseDotenv, type Scope } from "./env.ts";
+import { DB_PORT, ENV_KEY, parseDotenv, type Scope } from "./env.ts";
 import { serviceKind } from "./status.ts";
 
 export interface DomainRow {
@@ -303,5 +307,201 @@ export function registerFeatures(app: Hono<any>, ctx: Ctx) {
     } catch (e) {
       return fail(c, e, 502);
     }
+  });
+
+  // ---- editing all variables at once ---------------------------------------
+  const owner = (c: Context) => {
+    const f = service(c.req.param("id") ?? "");
+    return f ? ({ f, o: { service: f.s.id, scope: scopeOf(c.req.query("scope")) } } as const) : null;
+  };
+
+  app.post("/api/services/:id/env/text", async (c) => {
+    const x = owner(c);
+    if (!x) return fail(c, "no such service", 404);
+    if (!(await passwordOk(c, (await body(c)).password))) return fail(c, "wrong password");
+    ctx.store.audit(who(c), "env.reveal", `${x.f.p.name}/${x.f.s.name}`, "all");
+    return c.json({ text: await ctx.env.text(x.o) });
+  });
+
+  app.put("/api/services/:id/env", async (c) => {
+    const x = owner(c);
+    if (!x) return fail(c, "no such service", 404);
+    try {
+      const vars = parseDotenv(String((await body(c)).text ?? ""));
+      await ctx.env.replace(x.o, vars);
+      ctx.store.audit(who(c), "env.replace", `${x.f.p.name}/${x.f.s.name}`, `${vars.length} variable(s)`);
+      return c.json({ count: vars.length });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  app.get("/api/environments/:id/vars", (c) => (ctx.store.getEnvironment(c.req.param("id")) ? c.json(ctx.env.listShared(c.req.param("id"))) : fail(c, "no such environment", 404)));
+  app.post("/api/environments/:id/vars/text", async (c) => {
+    const e = ctx.store.getEnvironment(c.req.param("id"));
+    if (!e) return fail(c, "no such environment", 404);
+    if (!(await passwordOk(c, (await body(c)).password))) return fail(c, "wrong password");
+    ctx.store.audit(who(c), "env.reveal", e.name, "shared");
+    return c.json({ text: await ctx.env.text({ environment: e.id }) });
+  });
+  app.put("/api/environments/:id/vars", async (c) => {
+    const e = ctx.store.getEnvironment(c.req.param("id"));
+    if (!e) return fail(c, "no such environment", 404);
+    try {
+      const vars = parseDotenv(String((await body(c)).text ?? ""));
+      await ctx.env.replace({ environment: e.id }, vars);
+      ctx.store.audit(who(c), "env.replace", e.name, `shared, ${vars.length} variable(s)`);
+      return c.json({ count: vars.length });
+    } catch (e2) {
+      return fail(c, e2);
+    }
+  });
+
+  // ---- webhook, deployments housekeeping -----------------------------------
+  app.get("/api/services/:id/webhook", (c) => {
+    const f = service(c.req.param("id"));
+    return f ? c.json({ path: `/api/webhooks/${ctx.store.webhookToken(f.s.id)}`, enabled: f.s.autodeploy }) : fail(c, "no such service", 404);
+  });
+  app.post("/api/services/:id/webhook", (c) => {
+    const f = service(c.req.param("id"));
+    if (!f) return fail(c, "no such service", 404);
+    ctx.store.audit(who(c), "webhook.rotate", `${f.p.name}/${f.s.name}`);
+    return c.json({ path: `/api/webhooks/${ctx.store.webhookToken(f.s.id, true)}`, enabled: f.s.autodeploy });
+  });
+
+  app.delete("/api/deployments/:id", (c) => {
+    const d = ctx.store.getDeployment(c.req.param("id"));
+    if (!d) return fail(c, "no such deployment", 404);
+    if (!d.finishedAt) return fail(c, "this deployment is still running", 409);
+    ctx.store.deleteDeployment(d.id);
+    ctx.store.audit(who(c), "deployment.delete", d.id);
+    return c.json({ ok: true });
+  });
+  app.post("/api/projects/:id/deployments/clear", async (c) => {
+    const p = ctx.store.getProject(c.req.param("id"));
+    if (!p) return fail(c, "no such project", 404);
+    const b = await body(c);
+    const n = ctx.store.clearDeployments(p.id, typeof b.service === "string" ? b.service : undefined);
+    ctx.store.audit(who(c), "deployment.clear", p.name, `${n} removed`);
+    return c.json({ removed: n });
+  });
+
+  // ---- console, credentials ----------------------------------------------
+  app.post("/api/services/:id/exec", async (c) => {
+    const f = service(c.req.param("id"));
+    if (!f) return fail(c, "no such service", 404);
+    const command = String((await body(c)).command ?? "").trim();
+    if (!command) return fail(c, "type a command");
+    const k = findServiceContainers(await ctx.containers(true), f.p.name, f.s.name).find((x) => x.state === "running");
+    if (!k) return fail(c, "the service is not running", 409);
+    ctx.store.audit(who(c), "service.exec", `${f.p.name}/${f.s.name}`, command.slice(0, 200));
+    try {
+      return c.json({ output: (await ctx.engine.exec(k.name, ["sh", "-c", command])).slice(-200_000), ok: true });
+    } catch (e) {
+      return c.json({ output: e instanceof Error ? e.message : String(e), ok: false });
+    }
+  });
+
+  const credUrl = (spec: NonNullable<ReturnType<typeof ctx.store.getService>>["spec"] & {}, host: string, port: number, pw: string) => {
+    const u = encodeURIComponent(spec.dbUser ?? ""), p = encodeURIComponent(pw), d = spec.dbName ?? "";
+    switch (spec.engine) {
+      case "postgres": return `postgresql://${u}:${p}@${host}:${port}/${d}`;
+      case "mysql":
+      case "mariadb": return `mysql://${u}:${p}@${host}:${port}/${d}`;
+      case "mongo": return `mongodb://${u}:${p}@${host}:${port}`;
+      default: return `redis://:${p}@${host}:${port}`;
+    }
+  };
+  app.get("/api/services/:id/credentials", (c) => {
+    const f = service(c.req.param("id"));
+    const sp = f?.s.spec;
+    if (!f || !sp || sp.kind !== "database") return fail(c, "no credentials: this database was not created in Reploy", 404);
+    return c.json({ engine: sp.engine, user: sp.dbUser, database: sp.dbName, host: f.s.name, port: DB_PORT[sp.engine!], externalPort: sp.externalPort ?? null });
+  });
+  app.post("/api/services/:id/credentials/reveal", async (c) => {
+    const f = service(c.req.param("id"));
+    const sp = f?.s.spec;
+    if (!f || !sp || sp.kind !== "database") return fail(c, "no credentials", 404);
+    if (!(await passwordOk(c, (await body(c)).password))) return fail(c, "wrong password");
+    const pw = sp.dbPassword ? await ctx.box.open(sp.dbPassword) : "";
+    ctx.store.audit(who(c), "credentials.reveal", `${f.p.name}/${f.s.name}`);
+    const port = DB_PORT[sp.engine!];
+    return c.json({ password: pw, internalUrl: credUrl(sp, f.s.name, port, pw), externalUrl: sp.externalPort ? credUrl(sp, "localhost", sp.externalPort, pw) : null });
+  });
+
+  // ---- SSH keys for private repositories -----------------------------------
+  app.get("/api/ssh-keys", (c) => c.json(db.query("SELECT id, name, public_key AS publicKey, created_at AS createdAt FROM ssh_keys ORDER BY name").all()));
+  app.post("/api/ssh-keys", async (c) => {
+    const b = await body(c);
+    const name = String(b.name ?? "").trim();
+    if (!/^[\w .-]{1,40}$/.test(name)) return fail(c, "give the key a short name");
+    if (db.query("SELECT 1 FROM ssh_keys WHERE name=?").get(name)) return fail(c, "a key with that name already exists", 409);
+    let priv = String(b.privateKey ?? "").trim();
+    let pub = "";
+    const dir = await mkdtemp(join(tmpdir(), "reploy-key-"));
+    try {
+      const file = join(dir, "k");
+      if (!priv) {
+        const r = await run("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", `reploy:${name}`, "-f", file]);
+        if (r.code !== 0) return fail(c, "could not generate a key: ssh-keygen is not installed. Paste an existing private key instead.");
+        priv = (await readFile(file, "utf8")).trim();
+        pub = (await readFile(`${file}.pub`, "utf8")).trim();
+      } else {
+        if (!/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(priv)) return fail(c, "that does not look like a private key");
+        await writeFile(file, priv + "\n", { mode: 0o600 });
+        const r = await run("ssh-keygen", ["-y", "-f", file]);
+        pub = r.code === 0 ? r.stdout.trim() : "";
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    const id = newId("k");
+    db.query("INSERT INTO ssh_keys(id,name,public_key,private_key,created_at) VALUES(?,?,?,?,?)").run(id, name, pub, await ctx.box.seal(priv), Date.now());
+    ctx.store.audit(who(c), "ssh-key.add", name);
+    return c.json({ id, name, publicKey: pub });
+  });
+  app.delete("/api/ssh-keys/:id", (c) => {
+    const k = db.query("SELECT name FROM ssh_keys WHERE id=?").get(c.req.param("id")) as { name: string } | null;
+    if (!k) return fail(c, "no such key", 404);
+    for (const s of db.query("SELECT id, spec FROM services WHERE spec IS NOT NULL").all() as { id: string; spec: string }[]) {
+      const sp = JSON.parse(s.spec);
+      if (sp.sshKeyId === c.req.param("id")) ctx.store.updateService(s.id, { spec: { ...sp, sshKeyId: null } });
+    }
+    db.query("DELETE FROM ssh_keys WHERE id=?").run(c.req.param("id"));
+    ctx.store.audit(who(c), "ssh-key.remove", k.name);
+    return c.json({ ok: true });
+  });
+
+  // ---- host metrics and containers ----------------------------------------
+  let diskCache: { at: number; value: unknown } | null = null;
+  app.get("/api/metrics", async (c) => {
+    if (!diskCache || Date.now() - diskCache.at > 30_000) diskCache = { at: Date.now(), value: await ctx.engine.diskUsage().catch(() => null) };
+    if (ctx.metrics.samples.length === 0) await ctx.metrics.sample();
+    return c.json({ samples: ctx.metrics.samples, docker: diskCache.value, cpus: os.cpus().length, now: Date.now(), tzOffsetMin: -new Date().getTimezoneOffset() });
+  });
+
+  app.get("/api/containers", async (c) => {
+    try {
+      const all = await ctx.containers(true);
+      const owners = new Map<string, { projectId: string; projectName: string; serviceName: string }>();
+      for (const p of ctx.store.listProjects())
+        for (const s of ctx.store.listServices(p.id)) for (const k of findServiceContainers(all, p.name, s.name)) owners.set(k.name, { projectId: p.id, projectName: p.name, serviceName: s.name });
+      return c.json(all.map((k) => ({ name: k.name, image: k.image, state: k.state, health: k.health, startedAt: k.startedAt, ports: k.ports, managed: owners.get(k.name) ?? null })));
+    } catch (e) {
+      return fail(c, e, 502);
+    }
+  });
+  app.post("/api/containers/:name/:action{start|stop|restart}", async (c) => {
+    const name = c.req.param("name") ?? "";
+    const action = c.req.param("action") as "start" | "stop" | "restart";
+    if (!(await ctx.containers(true)).some((k) => k.name === name)) return fail(c, "no such container", 404);
+    try {
+      await (action === "start" ? ctx.engine.startContainers([name]) : action === "stop" ? ctx.engine.stopContainers([name]) : ctx.engine.restartContainers([name]));
+    } catch (e) {
+      return fail(c, e, 502);
+    }
+    ctx.store.audit(who(c), `container.${action}`, name);
+    await ctx.containers(true);
+    return c.json({ ok: true });
   });
 }

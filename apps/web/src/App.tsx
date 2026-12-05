@@ -5,8 +5,8 @@ import { Shell } from "@/components/shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
-import { Activity, Backups, Databases, Deployments, Domains, Host, Monitoring, Settings } from "@/pages/system";
-import { Adopt, Deployment, Projects } from "@/pages/projects";
+import { AuditLogs, Containers, Deployments, Domains, Host, Monitoring, Profile, SshKeys } from "@/pages/system";
+import { Adopt, Deployment, Home, Projects } from "@/pages/projects";
 import { Project } from "@/pages/project";
 import { Service } from "@/pages/service";
 
@@ -18,18 +18,20 @@ interface AuthState {
 }
 
 const ROUTES: Record<string, (arg: string, sub: string, tab: string) => ReactNode> = {
-  p: (id, tab) => <Project id={id} tab={tab} key={id} />,
+  "": () => <Home />,
+  projects: () => <Projects />,
+  p: (id, env) => <Project id={id} env={env} key={id} />,
   s: (pid, sid, tab) => <Service projectId={pid} id={sid} tab={tab} key={sid} />,
   d: (id) => <Deployment id={id} key={id} />,
   adopt: () => <Adopt />,
   deployments: () => <Deployments />,
-  databases: () => <Databases />,
-  backups: () => <Backups />,
   domains: () => <Domains />,
   monitoring: () => <Monitoring />,
+  containers: () => <Containers />,
   host: () => <Host />,
-  activity: () => <Activity />,
-  settings: () => <Settings />,
+  profile: () => <Profile />,
+  audit: () => <AuditLogs />,
+  "ssh-keys": () => <SshKeys />,
 };
 
 function useHash() {
@@ -88,7 +90,7 @@ export default function App() {
           },
         }}
       >
-        {(ROUTES[route] ?? (() => <Projects />))(arg, sub, tab)}
+        {(ROUTES[route] ?? (() => <Home />))(arg, sub, tab)}
       </Shell>
       <Toaster />
     </>
