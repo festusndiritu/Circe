@@ -5,10 +5,13 @@
   const apply = () => {
     let t;
     try { t = localStorage.theme; } catch {}
-    document.documentElement.classList.toggle("dark", t === "dark" || (t !== "light" && media.matches));
+    const dark = t === "dark" || (t !== "light" && media.matches);
+    document.documentElement.classList.toggle("dark", dark);
+    // Colours the title bar of the installed app to match the page.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#09090b" : "#ffffff");
   };
   apply();
   media.addEventListener("change", apply);
   addEventListener("storage", apply);
-  addEventListener("reploy:theme", apply);
+  addEventListener("circe:theme", apply);
 })();

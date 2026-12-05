@@ -33,10 +33,21 @@ export const StatusBadge = ({ status }: { status: string }) => (
 );
 
 /* ---- branding and theme ---- */
-export const Logo = ({ className }: { className?: string }) => (
+/** The Spark mark: a C holding a four-point spark. Same geometry as brand/circe-icon-small.svg, drawn heavy for small sizes. */
+export const LogoMark = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 512 512" aria-hidden className={cn("size-7 shrink-0", className)}>
+    <rect width="512" height="512" rx="104" className="fill-brand" />
+    <g transform="translate(256 256) scale(1.1) translate(-248 -256)" fill="#fff">
+      <path d="M356 150a150 150 0 1 0 0 212" fill="none" stroke="#fff" strokeWidth="56" strokeLinecap="round" />
+      <path d="M336 160Q353.28 238.72 432 256Q353.28 273.28 336 352Q318.72 273.28 240 256Q318.72 238.72 336 160Z" />
+    </g>
+  </svg>
+);
+
+export const Logo = ({ className, iconOnly }: { className?: string; iconOnly?: boolean }) => (
   <span className={cn("flex items-center gap-2.5 text-lg font-semibold tracking-tight", className)}>
-    <span className="grid size-7 place-items-center rounded-lg bg-brand text-sm font-extrabold text-white">R</span>
-    Reploy
+    <LogoMark />
+    <span className={cn(iconOnly && "sr-only")}>Circe</span>
   </span>
 );
 
@@ -63,7 +74,7 @@ export function ThemeSwitch({ compact }: { compact?: boolean }) {
       else localStorage.theme = t;
     } catch {}
     setTheme(t);
-    dispatchEvent(new Event("reploy:theme"));
+    dispatchEvent(new Event("circe:theme"));
   };
   return (
     <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">

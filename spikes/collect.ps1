@@ -1,6 +1,6 @@
-# Reploy: first look at this PC. Read-only. No installs, no changes, no secrets collected.
+# Circe: first look at this PC. Read-only. No installs, no changes, no secrets collected.
 #   powershell -ExecutionPolicy Bypass -File .\collect.ps1 -ProjectDir C:\pava-hardware
-# Writes reploy-collect.txt next to this script. Paste its contents back.
+# Writes circe-collect.txt next to this script. Paste its contents back.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads UTF-8 files that have no BOM.)
 param([string]$ProjectDir = 'C:\pava-hardware', [string]$Project = 'pava')
 $ErrorActionPreference = 'Continue'
@@ -65,12 +65,12 @@ try {
 Section 'Start at boot'
 Try-Run 'AutoAdminLogon' { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').AutoAdminLogon }
 Try-Run 'DefaultUserName' { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').DefaultUserName }
-Try-Run 'Tasks' { Get-ScheduledTask | Where-Object { $_.TaskName -match 'Pava|Reploy' } | ForEach-Object { "$($_.TaskName) state=$($_.State)" } }
+Try-Run 'Tasks' { Get-ScheduledTask | Where-Object { $_.TaskName -match 'Pava|Circe|Reploy' } | ForEach-Object { "$($_.TaskName) state=$($_.State)" } }
 Try-Run 'Sleep (AC)' { powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String 'Current AC' }
 Try-Run 'Last boot' { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
 Try-Run 'Unexpected shutdowns (last 5)' { Get-WinEvent -FilterHashtable @{LogName='System'; Id=41,6008} -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.TimeCreated) id=$($_.Id)" } }
 
-$file = Join-Path $PSScriptRoot 'reploy-collect.txt'
+$file = Join-Path $PSScriptRoot 'circe-collect.txt'
 $out | Set-Content -Path $file -Encoding UTF8
 Say ''
 Say "Saved to $file"

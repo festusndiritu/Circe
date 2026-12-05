@@ -58,7 +58,7 @@ export async function runDoctor(engine: Engine, platform: Platform): Promise<Che
       id: "compose-json",
       label: "Compose JSON output",
       status: "warn",
-      detail: "podman-compose does not support `config --format json`; Reploy prefers the docker-compose provider",
+      detail: "podman-compose does not support `config --format json`; Circe prefers the docker-compose provider",
     });
   }
 
@@ -73,7 +73,7 @@ export async function runDoctor(engine: Engine, platform: Platform): Promise<Che
         label: "Podman machine running",
         status: running ? "pass" : "warn",
         detail: running ? `${running.Name} (${running.Memory ?? "?"} memory, ${running.CPUs ?? "?"} CPUs)` : "no machine is running",
-        fix: running ? undefined : "Reploy will start it at boot; to start it now run: podman machine start",
+        fix: running ? undefined : "Circe will start it at boot; to start it now run: podman machine start",
       });
     } catch {
       add({ id: "machine", label: "Podman machine running", status: "warn", detail: "could not read podman machine list" });

@@ -117,6 +117,15 @@ describe("deploy pipeline", () => {
     expect(v0).not.toBe(v1);
   });
 
+  test("rollback still finds images tagged before the rename", async () => {
+    const before = (await s.engine.listContainers()).find((c) => c.name === "pava-api")!.imageId;
+    await s.engine.tagImage(before, "reploy/pava-api:old1");
+    await runDeploy({ deployId: "d9", target, services: ["api"], pull: false }, s.deps, s.hooks, fast);
+    const r = await runRollback({ deployId: "r3", target, services: ["api"], targetDeployId: "old1" }, s.deps, s.hooks, fast);
+    expect(r.status).toBe("live");
+    expect((await s.engine.listContainers()).find((c) => c.name === "pava-api")!.imageId).toBe(before);
+  });
+
   test("rollback to a pruned deployment is refused", async () => {
     const r = await runRollback({ deployId: "r2", target, services: ["api"], targetDeployId: "dnope" }, s.deps, s.hooks, fast);
     expect(r.status).toBe("failed");
@@ -127,7 +136,7 @@ describe("deploy pipeline", () => {
     for (let i = 0; i < 6; i++) {
       await runDeploy({ deployId: `dr${i}`, target, services: ["api"], pull: false }, s.deps, s.hooks, { ...fast, retention: 2 });
     }
-    const entries = await s.engine.listImages("reploy/pava-api");
+    const entries = await s.engine.listImages("circe/pava-api");
     const ids = new Set(entries.map((e) => e.id));
     expect(ids.size).toBeLessThanOrEqual(2);
     // the live image is always kept

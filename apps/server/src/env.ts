@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ComposeTarget, SecretBox } from "@reploy/core";
+import type { ComposeTarget, SecretBox } from "@circe/core";
 import { targetOf } from "./deploys.ts";
 import type { ProjectRow, ServiceRow, Store } from "./store.ts";
 
@@ -100,7 +100,7 @@ export class EnvStore {
     return lines.join("\n");
   }
 
-  // ---- services created in Reploy -----------------------------------------
+  // ---- services created in Circe -----------------------------------------
 
   /** Generated compose definition of a created service. Secrets are passed as references, never written out. */
   private async render(p: ProjectRow, s: ServiceRow, secret: (value: string, key: string) => string, volumes: Record<string, object>) {
@@ -147,7 +147,7 @@ export class EnvStore {
 
   /**
    * The compose target for a project: the project's own files, plus one generated override that holds
-   * services created in Reploy and stored variables. The override only holds `${REPLOY_...}` references;
+   * services created in Circe and stored variables. The override only holds `${CIRCE_...}` references;
    * the values travel in the compose process environment.
    */
   async target(p: ProjectRow): Promise<ComposeTarget> {
@@ -157,7 +157,7 @@ export class EnvStore {
     const env: Record<string, string> = {};
     let n = 0;
     const secret = (value: string, key: string) => {
-      const ref = `REPLOY_${++n}_${key}`;
+      const ref = `CIRCE_${++n}_${key}`;
       env[ref] = value;
       return `\${${ref}}`;
     };

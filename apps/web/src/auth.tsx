@@ -124,7 +124,7 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
         <form onSubmit={submit} className="grid w-full max-w-sm gap-5">
           <Logo className="lg:hidden" />
           <div className="grid gap-1.5">
-            <h1 className="text-2xl font-semibold tracking-tight">{setup ? "Set up Reploy" : "Sign in"}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{setup ? "Set up Circe" : "Sign in"}</h1>
             <p className="text-sm text-muted-foreground">
               {setup ? "Create the admin account for this PC. It stays on this machine." : "Enter your username and password to sign in."}
             </p>

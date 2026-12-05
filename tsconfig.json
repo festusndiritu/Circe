@@ -11,7 +11,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    "paths": { "@reploy/core": ["./packages/core/src/index.ts"] }
+    "paths": { "@circe/core": ["./packages/core/src/index.ts"] }
   },
   "include": ["packages/*/src", "packages/*/test", "apps/server/src", "apps/server/test", "scripts", "spikes"]
 }

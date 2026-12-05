@@ -11,11 +11,11 @@ import {
   LABEL,
   type ContainerInfo,
   type Platform,
-} from "@reploy/core";
+} from "@circe/core";
 
 /**
  * Phase 0 spikes, runnable from the real binary on the real PC:
- *   reploy spike --project pava --workdir C:\pava-hardware
+ *   circe spike --project pava --workdir C:\pava-hardware
  * Read-only: it never starts, stops, builds or removes anything. Paste the output back.
  */
 export async function runSpikes(opts: { project?: string; workdir?: string; container?: string }, platform: Platform): Promise<string> {
@@ -36,7 +36,7 @@ export async function runSpikes(opts: { project?: string; workdir?: string; cont
   };
 
   const engine = new PodmanEngine();
-  say(`Reploy spike report ${new Date().toISOString()}`);
+  say(`Circe spike report ${new Date().toISOString()}`);
   say(`os=${process.platform} arch=${process.arch} bun=${Bun.version} exec=${process.execPath}`);
 
   let containers: ContainerInfo[] = [];
@@ -165,7 +165,7 @@ export async function runSpikes(opts: { project?: string; workdir?: string; cont
   });
 
   await section("Spike 5: secret key protection", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "reploy-spike-"));
+    const dir = await mkdtemp(join(tmpdir(), "circe-spike-"));
     try {
       const store = platform.keyStore(dir);
       const key = SecretBox.newKey();
@@ -189,7 +189,7 @@ export async function runSpikes(opts: { project?: string; workdir?: string; cont
     tag(al === "yes" ? true : "info", `Windows auto sign-in: ${al}`);
     if (platform.os === "windows") {
       const q = await run("schtasks", ["/Query", "/FO", "LIST"], { timeoutMs: 30_000 });
-      const names = [...q.stdout.matchAll(/TaskName:\s+\\?(.+)/g)].map((m) => m[1]!.trim()).filter((n) => /pava|reploy/i.test(n));
+      const names = [...q.stdout.matchAll(/TaskName:\s+\\?(.+)/g)].map((m) => m[1]!.trim()).filter((n) => /pava|circe|reploy/i.test(n));
       tag("info", `related scheduled tasks: ${names.join(", ") || "none"}`);
     }
   });

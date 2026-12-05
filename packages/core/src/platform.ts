@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { LEGACY, preferExisting } from "./legacy.ts";
 import { run } from "./proc.ts";
 import { DpapiKeyStore, FileKeyStore, type KeyStore } from "./secrets.ts";
 
@@ -14,7 +15,7 @@ export interface Platform {
   ensureEngine(): Promise<void>;
   /** Is Windows set to sign in automatically? (Podman's VM belongs to a signed-in user.) */
   autologon(): Promise<Tri>;
-  /** Start Reploy automatically when the user signs in. Returns a human-readable result. */
+  /** Start Circe automatically when the user signs in. Returns a human-readable result. */
   registerAutostart(exe: string, args: string[]): Promise<string>;
   unregisterAutostart(): Promise<string>;
 }
@@ -22,7 +23,7 @@ export interface Platform {
 class WindowsPlatform implements Platform {
   readonly os = "windows" as const;
   dataDir() {
-    return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Reploy");
+    return preferExisting(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Circe", LEGACY.name);
   }
   keyStore(dir: string) {
     return new DpapiKeyStore(join(dir, "master.key.dpapi"));
@@ -44,16 +45,22 @@ class WindowsPlatform implements Platform {
       `$t = New-ScheduledTaskTrigger -AtLogOn -User $me`,
       `$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)`,
       `$p = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited`,
-      `Register-ScheduledTask -TaskName 'Reploy' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null`,
+      `Register-ScheduledTask -TaskName 'Circe' -Action $a -Trigger $t -Settings $s -Principal $p -Force | Out-Null`,
+      // Drop the task from before the rename, so two copies never race for the port at sign-in.
+      `Unregister-ScheduledTask -TaskName '${LEGACY.name}' -Confirm:$false -ErrorAction SilentlyContinue`,
       `Write-Output 'registered'`,
     ].join("; ");
     const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { timeoutMs: 60_000 });
-    if (r.code !== 0) throw new Error(`could not register the Reploy startup task: ${r.stderr.trim() || r.stdout.trim()}`);
-    return "Scheduled task 'Reploy' will start Reploy whenever you sign in.";
+    if (r.code !== 0) throw new Error(`could not register the Circe startup task: ${r.stderr.trim() || r.stdout.trim()}`);
+    return "Scheduled task 'Circe' will start Circe whenever you sign in.";
   }
   async unregisterAutostart() {
-    const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Unregister-ScheduledTask -TaskName 'Reploy' -Confirm:$false"]);
-    return r.code === 0 ? "Startup task removed." : "No startup task to remove.";
+    let removed = false;
+    for (const task of ["Circe", LEGACY.name]) {
+      const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Unregister-ScheduledTask -TaskName '${task}' -Confirm:$false`]);
+      removed ||= r.code === 0;
+    }
+    return removed ? "Startup task removed." : "No startup task to remove.";
   }
 }
 
@@ -61,7 +68,7 @@ class UnixPlatform implements Platform {
   constructor(readonly os: "linux" | "darwin") {}
   dataDir() {
     const base = process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share");
-    return join(base, "reploy");
+    return preferExisting(base, "circe", LEGACY.slug);
   }
   keyStore(dir: string) {
     return new FileKeyStore(join(dir, "master.key"));
@@ -73,7 +80,7 @@ class UnixPlatform implements Platform {
     return "unknown";
   }
   async registerAutostart(): Promise<string> {
-    return "Autostart on Linux/macOS is not implemented yet. Run `reploy serve` from a systemd user unit.";
+    return "Autostart on Linux/macOS is not implemented yet. Run `circe serve` from a systemd user unit.";
   }
   async unregisterAutostart(): Promise<string> {
     return "Nothing to remove.";

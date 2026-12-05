@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { newId } from "@reploy/core";
+import { newId } from "@circe/core";
 
-/** How a service created in Reploy runs. Adopted services have none: their compose file is the truth. */
+/** How a service created in Circe runs. Adopted services have none: their compose file is the truth. */
 export interface ServiceSpec {
   kind: "app" | "database";
   source: "git" | "docker";
@@ -196,7 +196,7 @@ export class Store {
     const r = this.db.query("SELECT * FROM services WHERE id = ?").get(id);
     return r ? toService(r) : null;
   }
-  /** Adds a service created in the UI. Its definition lives in `spec`; Reploy renders it into compose. */
+  /** Adds a service created in the UI. Its definition lives in `spec`; Circe renders it into compose. */
   createService(s: { projectId: string; environmentId: string; name: string; spec: ServiceSpec; deployable: boolean }): ServiceRow {
     const id = newId("s");
     this.db
@@ -294,7 +294,7 @@ export class Store {
   /** Deployments left unfinished by a crash or restart can never complete. */
   failStaleDeployments() {
     this.db
-      .query("UPDATE deployments SET status='failed', error='Reploy stopped while this was running', finished_at=? WHERE finished_at IS NULL")
+      .query("UPDATE deployments SET status='failed', error='Circe stopped while this was running', finished_at=? WHERE finished_at IS NULL")
       .run(this.now());
   }
   appendLog(deploymentId: string, line: string): number {

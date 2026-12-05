@@ -143,7 +143,7 @@ export class FakeEngine implements Engine {
 
   /**
    * Created projects have no seeded spec: learn their services from the last compose file,
-   * which Reploy writes as JSON (valid YAML). Called before every compose operation.
+   * which Circe writes as JSON (valid YAML). Called before every compose operation.
    */
   private async learn(t: ComposeTarget) {
     const file = (t.files ?? []).at(-1);

@@ -314,8 +314,8 @@ export function DeleteProject({ project, onClose, onDone }: { project: { id: str
       title={project.adopted ? `Stop managing ${project.name}?` : `Delete ${project.name}?`}
       description={
         project.adopted
-          ? "Reploy forgets this project, including its stored variables, domains and backup schedules. Containers keep running and dump files stay on disk."
-          : "Every container of this project is stopped and removed, and Reploy forgets its services, variables, domains and backup schedules. Volumes and dump files stay on disk."
+          ? "Circe forgets this project, including its stored variables, domains and backup schedules. Containers keep running and dump files stay on disk."
+          : "Every container of this project is stopped and removed, and Circe forgets its services, variables, domains and backup schedules. Volumes and dump files stay on disk."
       }
       action={project.adopted ? "Stop managing" : "Delete project"}
       destructive
@@ -445,7 +445,7 @@ type EnvOwner = { service: string } | { environment: string };
 
 /**
  * One editor for a whole set of variables, like a .env file. Values stay hidden until the account password is
- * entered; Reploy never sends them to the browser before that.
+ * entered; Circe never sends them to the browser before that.
  */
 export function EnvEditor({ owner, scope, onSaved, hint }: { owner: EnvOwner; scope?: "runtime" | "build"; onSaved?: () => void; hint?: string }) {
   const base = "service" in owner ? `/api/services/${owner.service}/env` : `/api/environments/${owner.environment}/vars`;

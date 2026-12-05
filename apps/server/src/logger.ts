@@ -3,12 +3,12 @@ import { join } from "node:path";
 
 let file: string | null = null;
 
-/** Log to the console and to <dataDir>/reploy.log (the exe runs with no console window at logon). */
+/** Log to the console and to <dataDir>/circe.log (the exe runs with no console window at logon). */
 export function initLogger(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
-  file = join(dataDir, "reploy.log");
+  file = join(dataDir, "circe.log");
   try {
-    if (existsSync(file) && statSync(file).size > 5 * 1024 * 1024) renameSync(file, join(dataDir, "reploy.old.log"));
+    if (existsSync(file) && statSync(file).size > 5 * 1024 * 1024) renameSync(file, join(dataDir, "circe.old.log"));
   } catch {}
 }
 

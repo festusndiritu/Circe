@@ -1,3 +1,4 @@
+import { LEGACY } from "./legacy.ts";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -133,7 +134,13 @@ export interface DeployResult {
   error?: string;
 }
 
-const tagPrefix = (project: string, service: string) => `reploy/${project}-${service}`;
+const tagPrefix = (project: string, service: string) => `circe/${project}-${service}`;
+
+/** Every image kept for a service, including ones tagged before the app was renamed. */
+async function keptImages(engine: Engine, project: string, service: string) {
+  const old = `${LEGACY.slug}/${project}-${service}`;
+  return [...(await engine.listImages(tagPrefix(project, service))), ...(await engine.listImages(old))];
+}
 
 async function idOfRef(engine: Engine, ref: string): Promise<string | undefined> {
   const entries = await engine.listImages(ref);
@@ -219,7 +226,7 @@ async function applyRetention(
   inUse: Set<string>,
   log: (l: string) => void,
 ) {
-  const entries = await engine.listImages(tagPrefix(project, service));
+  const entries = await keptImages(engine, project, service);
   const byId = new Map<string, { created: number; refs: string[] }>();
   for (const e of entries) {
     const g = byId.get(e.id) ?? { created: e.created, refs: [] };
@@ -316,7 +323,7 @@ async function execute(
     } else {
       for (const s of req.services) {
         const ref = refOf(s);
-        const entries = await engine.listImages(tagPrefix(project, s));
+        const entries = await keptImages(engine, project, s);
         const src = entries.find((e) => e.ref.endsWith(`:${mode.targetDeployId}`));
         if (!ref || !src) {
           return await fail(`the image for deployment ${mode.targetDeployId} (${s}) is no longer available`);

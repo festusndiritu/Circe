@@ -216,7 +216,7 @@ export function Adopt() {
   if (!data) return <Pending error={error} />;
   return (
     <>
-      <PageHeader title="Adopt a running project" sub="Reploy reads the project from Podman and starts managing it. No container is stopped, rebuilt or recreated." />
+      <PageHeader title="Adopt a running project" sub="Circe reads the project from Podman and starts managing it. No container is stopped, rebuilt or recreated." />
       {data.length === 0 ? (
         <Empty title="No compose projects found">
           <p>Start your project with compose first (for example `podman compose up -d`), then come back.</p>

@@ -1,4 +1,4 @@
-import { FakeEngine } from "@reploy/core";
+import { FakeEngine } from "@circe/core";
 
 /** A pretend Pava stack, so the UI can be developed and demoed with no Podman installed. */
 export function demoEngine(): FakeEngine {

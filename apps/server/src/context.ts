@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { runDoctor, type Check, type ContainerInfo, type Engine, type Platform, type SecretBox } from "@reploy/core";
+import { LEGACY, preferExisting, runDoctor, type Check, type ContainerInfo, type Engine, type Platform, type SecretBox } from "@circe/core";
 import { Auth } from "./auth.ts";
 import { Backups } from "./backups.ts";
 import { Cloudflare, type Fetch } from "./cloudflare.ts";
@@ -45,7 +45,7 @@ export function buildCtx(o: {
   fetch?: Fetch;
   rclone?: (args: string[]) => Promise<void>;
 }): Ctx {
-  const db = openDb(o.dbPath ?? join(o.cfg.dataDir, "reploy.db"));
+  const db = openDb(o.dbPath ?? preferExisting(o.cfg.dataDir, "circe.db", `${LEGACY.slug}.db`));
   const store = new Store(db);
   store.failStaleDeployments();
   const deploys = o.deployService?.(store, o.engine) ?? new DeployService(store, o.engine);

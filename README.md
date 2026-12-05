@@ -1,7 +1,7 @@
-# Reploy
+# Circe
 
-Deploy and run your apps from Git on a Windows PC, using Podman. A small control panel, one `reploy.exe`,
-no Docker Desktop. Apps keep running if Reploy stops: it is a control plane, not part of your apps.
+Deploy and run your apps from Git on a Windows PC, using Podman. A small control panel, one `circe.exe`,
+no Docker Desktop. Apps keep running if Circe stops: it is a control plane, not part of your apps.
 
 **Status: 0.2.** It can adopt a running compose project, start/stop/restart it, show logs and live usage,
 deploy with a pre-deploy backup hook, a health gate and automatic rollback, roll back on demand, bring
@@ -24,19 +24,29 @@ With real Podman installed, drop `--fake` and run `bun run doctor` and `bun run 
 ## Build the Windows exe on Linux
 
 ```bash
-bun run build:win         # dist/reploy.exe, about 110 MB, UI embedded
+bun run build:win         # dist/circe.exe, about 110 MB, UI embedded
 ```
 
 ## Install on the Windows PC
 
-1. Copy `reploy.exe` somewhere permanent, for example `C:\Reploy\`.
-2. `reploy.exe doctor` shows what is missing (Podman, compose, Git, auto sign-in).
-3. `reploy.exe install` registers a task that starts Reploy when you sign in.
-4. `reploy.exe serve`, then open http://127.0.0.1:7420 and create the admin account.
+1. Copy `circe.exe` somewhere permanent, for example `C:\Circe\`.
+2. `circe.exe doctor` shows what is missing (Podman, compose, Git, auto sign-in).
+3. `circe.exe install` registers a task that starts Circe when you sign in.
+4. `circe.exe serve`, then open http://127.0.0.1:7420 and create the admin account.
 5. **Adopt a running project** and press Deploy when you have new commits.
 
-Reploy listens on this PC only by default. To reach it from elsewhere, put it behind a Cloudflare tunnel
+Circe listens on this PC only by default. To reach it from elsewhere, put it behind a Cloudflare tunnel
 with Cloudflare Access; do not open the port on your router.
+
+## Upgrading from Reploy
+
+1. Stop the running `reploy.exe` (end it in Task Manager, or sign out and back in after step 3).
+2. Copy `circe.exe` to a permanent folder.
+3. Run `circe.exe install`. It registers the **Circe** startup task and removes the **Reploy** one.
+4. Run `circe.exe serve` and sign in again with the same account.
+
+Nothing is moved. If `%LOCALAPPDATA%\Reploy` exists, Circe keeps using it, including `reploy.db`, so projects,
+secrets, backups and rollback images carry over. `REPLOY_DATA_DIR` and `REPLOY_PORT` still work.
 
 ## Check this PC before building more: phase 0 spikes
 
@@ -46,7 +56,7 @@ with Cloudflare Access; do not open the port on your router.
 
 ```
 packages/core     engine adapter (Podman CLI + fake), adoption, deploy pipeline, reconciler, secrets, host checks
-apps/server       Hono API, SQLite store, auth, deploy runner, CLI (`reploy`), spike runner
+apps/server       Hono API, SQLite store, auth, deploy runner, CLI (`circe`), spike runner
 apps/web          React UI, built to static files and embedded in the exe
 scripts/          build.ts (exe), apply-patches.sh (patch workflow)
 spikes/           P0 scripts for the real PC

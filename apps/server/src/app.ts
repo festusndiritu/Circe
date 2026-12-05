@@ -10,7 +10,7 @@ import {
   orderByDependencies,
   LABEL,
   type ContainerInfo,
-} from "@reploy/core";
+} from "@circe/core";
 import { MIN_PASSWORD } from "./auth.ts";
 import { VERSION, type Ctx } from "./context.ts";
 import { registerFeatures } from "./features.ts";
@@ -18,7 +18,7 @@ import { dbEngine, projectStatus, serviceKind, serviceStatus } from "./status.ts
 import type { ProjectRow, ServiceRow, ServiceSpec } from "./store.ts";
 import { serveUi } from "./ui.ts";
 
-const COOKIE = "reploy_session";
+const COOKIE = "circe_session";
 
 type Env = { Variables: { user: string } };
 

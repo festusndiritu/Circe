@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { FakeEngine, SecretBox, detectPlatform } from "@reploy/core";
+import { FakeEngine, SecretBox, detectPlatform } from "@circe/core";
 import { createApp } from "../src/app.ts";
 import { buildCtx } from "../src/context.ts";
 import { DeployService } from "../src/deploys.ts";
@@ -79,7 +79,7 @@ describe("auth", () => {
 
   test("same-origin writes through a proxy that rewrites Host are allowed", async () => {
     const s = await boot();
-    const r = await s.req("/api/auth/setup", { body: { username: "admin", password: PW }, headers: { origin: "https://reploy.example.xyz", "sec-fetch-site": "same-origin" } });
+    const r = await s.req("/api/auth/setup", { body: { username: "admin", password: PW }, headers: { origin: "https://circe.example.xyz", "sec-fetch-site": "same-origin" } });
     expect(r.status).toBe(200);
   });
 

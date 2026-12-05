@@ -1,6 +1,6 @@
 import os from "node:os";
 import { statfs } from "node:fs/promises";
-import type { ContainerInfo, Engine } from "@reploy/core";
+import type { ContainerInfo, Engine } from "@circe/core";
 
 export type ServiceStatus = "running" | "starting" | "unhealthy" | "restarting" | "stopped" | "missing";
 export type ProjectStatus = "running" | "degraded" | "stopped" | "empty";

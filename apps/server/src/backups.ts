@@ -1,6 +1,6 @@
 import { mkdir, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { findServiceContainers, newId, run, type Engine } from "@reploy/core";
+import { findServiceContainers, newId, run, type Engine } from "@circe/core";
 import type { Store } from "./store.ts";
 
 export type Schedule = "manual" | "hourly" | "daily" | "weekly";
@@ -147,7 +147,7 @@ export class Backups {
       await mkdir(dir, { recursive: true });
       const stamp = new Date(this.now()).toISOString().replace(/[:.]/g, "-");
       const file = join(dir, `${database}-${stamp}-${id.slice(-4)}.dump`);
-      const tmp = `/tmp/reploy-${id}.dump`;
+      const tmp = `/tmp/circe-${id}.dump`;
       try {
         await this.engine.exec(name, sh(DUMP, database, tmp));
         await this.engine.copyFrom(name, tmp, file);
@@ -204,7 +204,7 @@ export class Backups {
     this.busy.add(r.serviceId);
     try {
       const { name } = await this.containerOf(r.serviceId);
-      const tmp = `/tmp/reploy-restore-${r.id}.dump`;
+      const tmp = `/tmp/circe-restore-${r.id}.dump`;
       await this.engine.copyTo(name, r.file, tmp);
       try {
         if (mode === "new") await this.engine.exec(name, sh(CREATE, database));
@@ -230,6 +230,6 @@ export class Backups {
   }
 
   failStale() {
-    this.store.db.query("UPDATE backup_runs SET status='failed', error='Reploy stopped while this was running', finished_at=? WHERE status='running'").run(this.now());
+    this.store.db.query("UPDATE backup_runs SET status='failed', error='Circe stopped while this was running', finished_at=? WHERE status='running'").run(this.now());
   }
 }

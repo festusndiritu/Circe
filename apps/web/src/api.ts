@@ -84,7 +84,7 @@ export interface Environment {
   createdAt: number;
 }
 
-/** What a service created in Reploy is made of. Passwords never reach the browser. */
+/** What a service created in Circe is made of. Passwords never reach the browser. */
 export interface ServiceSpec {
   kind: "app" | "database";
   source: "git" | "docker";
@@ -111,7 +111,7 @@ export interface ServiceView {
   dependsOn: string[];
   kind: ServiceKind;
   engine: DbEngine | null;
-  /** True when the service was created in Reploy rather than read from a compose file. */
+  /** True when the service was created in Circe rather than read from a compose file. */
   created: boolean;
   spec: ServiceSpec | null;
   autodeploy: boolean;

@@ -5,4 +5,5 @@ dist/
 .env.*
 !.env.example
 apps/server/src/ui/bundle.generated.ts
+.circe-dev/
 .reploy-dev/

@@ -36,7 +36,7 @@ export function DomainCard({ d, onChange, showService }: { d: Domain; onChange: 
         <IconButton label="Check that the public address answers" className="size-8" disabled={busy} onClick={check}>
           <ShieldCheck />
         </IconButton>
-        <Confirm title={`Remove ${d.host}?`} description="The tunnel route is removed, and the DNS record too if Reploy created it and no other path uses it." action="Remove" destructive onConfirm={() => run(async () => void (await api(`/api/domains/${d.id}`, undefined, "DELETE")))}>
+        <Confirm title={`Remove ${d.host}?`} description="The tunnel route is removed, and the DNS record too if Circe created it and no other path uses it." action="Remove" destructive onConfirm={() => run(async () => void (await api(`/api/domains/${d.id}`, undefined, "DELETE")))}>
           <IconButton label="Remove domain" className="size-8" disabled={busy}>
             <Trash2 />
           </IconButton>
@@ -86,7 +86,7 @@ export function AddDomain({ open, onClose, services, onSaved, defaultPort }: { o
   }
 
   return (
-    <FormDialog open={open} onClose={close} title="Add domain" description="Reploy adds a tunnel route and a DNS record. Anything already pointing elsewhere is left alone." submit="Add domain" busy={busy} disabled={!serviceId || !f.host || !f.port} onSubmit={save}>
+    <FormDialog open={open} onClose={close} title="Add domain" description="Circe adds a tunnel route and a DNS record. Anything already pointing elsewhere is left alone." submit="Add domain" busy={busy} disabled={!serviceId || !f.host || !f.port} onSubmit={save}>
       {services.length > 1 ? (
         <Field label="Service" id="dom-service">
           <Select id="dom-service" value={serviceId} onChange={(v) => setF({ ...f, serviceId: v })} options={services.map((s) => ({ value: s.id, label: s.label }))} placeholder="Choose a service" />

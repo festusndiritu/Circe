@@ -1,3 +1,4 @@
+export * from "./legacy.ts";
 export * from "./types.ts";
 export * from "./proc.ts";
 export * from "./podman.ts";

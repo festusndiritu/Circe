@@ -12,23 +12,23 @@ cd <folder with collect.ps1>
 powershell -ExecutionPolicy Bypass -File .\collect.ps1 -ProjectDir C:\pava-hardware
 ```
 
-It writes `reploy-collect.txt`. Paste the contents into the chat. It holds versions, container names and
+It writes `circe-collect.txt`. Paste the contents into the chat. It holds versions, container names and
 compose labels, and whether Autologon and the startup task are set. It does **not** read `.env` or container
 environment variables.
 
 ## Step 2: the real binary (5 minutes)
 
-On Fedora, from the repo root: `bun run build:win`, then copy `dist/reploy.exe` to the PC. On the PC:
+On Fedora, from the repo root: `bun run build:win`, then copy `dist/circe.exe` to the PC. On the PC:
 
 ```powershell
-.\reploy.exe spike --project pava --workdir C:\pava-hardware
+.\circe.exe spike --project pava --workdir C:\pava-hardware
 ```
 
-It writes `reploy-spike-report.txt` and prints the same. Paste that too. What each section answers:
+It writes `circe-spike-report.txt` and prints the same. Paste that too. What each section answers:
 
 | Section | Question |
 | --- | --- |
-| Spike 8 | Can Reploy take over the running Pava stack without recreating containers? Does compose's config hash match what the containers were created with? |
+| Spike 8 | Can Circe take over the running Pava stack without recreating containers? Does compose's config hash match what the containers were created with? |
 | Spike 2 | Does your compose provider print usable JSON? |
 | Spike 3 | Do logs, events and stats stream from Bun on Windows, and does aborting leave a stray `podman.exe` behind? |
 | Spike 4 | Can Bun talk to the Podman API pipe? (Only matters if the CLI turns out too slow.) |

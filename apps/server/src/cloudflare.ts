@@ -1,4 +1,4 @@
-import type { SecretBox } from "@reploy/core";
+import type { SecretBox } from "@circe/core";
 import type { Store } from "./store.ts";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;

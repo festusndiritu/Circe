@@ -111,14 +111,14 @@ export function Domains() {
           <FilterMenu label="projects" options={options(data.map((d) => d.projectName))} selected={project} onChange={setProject} />
           <FilterMenu label="statuses" options={options(data.map((d) => d.status))} selected={status} onChange={setStatus} />
         </div>
-        {shown.length === 0 ? <Blank>{data.length ? "No domain matches these filters." : "No domains managed by Reploy yet."}</Blank> : null}
+        {shown.length === 0 ? <Blank>{data.length ? "No domain matches these filters." : "No domains managed by Circe yet."}</Blank> : null}
         <div className="grid gap-3 lg:grid-cols-2">
           {shown.map((d) => (
             <DomainCard key={d.id} d={d} onChange={refresh} showService />
           ))}
         </div>
         {external.length ? (
-          <Section title="Also on this tunnel" sub="Set up outside Reploy. Shown for reference and never changed.">
+          <Section title="Also on this tunnel" sub="Set up outside Circe. Shown for reference and never changed.">
             <Table>
               <TableBody>
                 {external.map((r) => (
@@ -320,7 +320,7 @@ export function AuditLogs() {
 
   return (
     <>
-      <PageHeader title={<><ClipboardList className="size-6" /> Audit Logs</>} sub="Track all actions performed in Reploy." />
+      <PageHeader title={<><ClipboardList className="size-6" /> Audit Logs</>} sub="Track all actions performed in Circe." />
       <Card className="gap-4 p-5">
         <div className="grid max-w-xs gap-2">
           <Input aria-label="Filter by user" placeholder="Filter by user..." value={user} onChange={(e) => setUser(e.target.value)} />
@@ -529,7 +529,7 @@ export function SshKeys() {
   }
   return (
     <>
-      <PageHeader title={<><KeyRound className="size-6" /> SSH Keys</>} sub="Keys Reploy uses to clone private Git repositories.">
+      <PageHeader title={<><KeyRound className="size-6" /> SSH Keys</>} sub="Keys Circe uses to clone private Git repositories.">
         <Button onClick={() => setAdding(true)}>
           <Plus /> Add SSH Key
         </Button>
@@ -560,7 +560,7 @@ export function SshKeys() {
           </Card>
         ))}
       </div>
-      <FormDialog open={adding} onClose={close} title="Add SSH Key" description="Leave the private key empty and Reploy generates a new key pair. Add the public key to your Git provider as a read-only deploy key." submit={priv.trim() ? "Add key" : "Generate key"} busy={busy} disabled={!name.trim()} onSubmit={add}>
+      <FormDialog open={adding} onClose={close} title="Add SSH Key" description="Leave the private key empty and Circe generates a new key pair. Add the public key to your Git provider as a read-only deploy key." submit={priv.trim() ? "Add key" : "Generate key"} busy={busy} disabled={!name.trim()} onSubmit={add}>
         <Field label="Name" id="sk-name">
           <Input id="sk-name" autoFocus autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder="github-deploy" />
         </Field>
@@ -592,7 +592,7 @@ export function Containers() {
   const act = (name: string, verb: string) => api(`/api/containers/${encodeURIComponent(name)}/${verb}`, {}).then(reload, err);
   return (
     <>
-      <PageHeader title="Containers" sub="Every container Podman knows about, whether Reploy manages it or not.">
+      <PageHeader title="Containers" sub="Every container Podman knows about, whether Circe manages it or not.">
         <Button variant="outline" onClick={reload}>
           <RefreshCw /> Refresh
         </Button>
@@ -608,7 +608,7 @@ export function Containers() {
           <Table>
             <TableHeader>
               <TableRow>
-                {["Name", "Image", "State", "Managed by Reploy", "Ports"].map((h) => (
+                {["Name", "Image", "State", "Managed by Circe", "Ports"].map((h) => (
                   <TableHead key={h}>{h}</TableHead>
                 ))}
                 <TableHead />

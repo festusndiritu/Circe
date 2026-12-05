@@ -65,7 +65,7 @@ export default function App() {
       <div className="grid min-h-dvh place-items-center p-6">
         <Alert variant="destructive" className="max-w-md">
           <p>
-            Can't reach the Reploy server. Start it with <code className="font-mono">bun run dev</code> (port 7420).
+            Can't reach the Circe server. Start it with <code className="font-mono">bun run dev</code> (port 7420).
           </p>
           <Button className="mt-3" size="sm" variant="outline" onClick={refresh}>
             Try again

@@ -820,7 +820,7 @@ function Advanced({ p, s, act, onDelete }: { p: ProjectView; s: ServiceView; act
           <Switch checked={s.deployable} onCheckedChange={(deployable) => act(() => api(`/api/services/${s.id}`, { deployable }, "PATCH"))} />
         </Label>
       </Section>
-      <Section title="Where it lives" sub="Reploy runs this service as part of the compose project below.">
+      <Section title="Where it lives" sub="Circe runs this service as part of the compose project below.">
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs font-medium text-muted-foreground">Project</dt>

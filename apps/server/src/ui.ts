@@ -54,9 +54,9 @@ async function find(path: string): Promise<Asset | null> {
   return null;
 }
 
-const fallback = `<!doctype html><meta charset="utf-8"><title>Reploy</title>
+const fallback = `<!doctype html><meta charset="utf-8"><title>Circe</title>
 <body style="font:16px system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem">
-<h1>Reploy is running</h1><p>The web UI has not been built yet. Run <code>bun run build:web</code>, or use <code>bun run dev:web</code> (Vite on port 5173) while developing.</p></body>`;
+<h1>Circe is running</h1><p>The web UI has not been built yet. Run <code>bun run build:web</code>, or use <code>bun run dev:web</code> (Vite on port 5173) while developing.</p></body>`;
 
 export async function serveUi(pathname: string): Promise<Response> {
   const wanted = pathname === "/" ? "index.html" : pathname;

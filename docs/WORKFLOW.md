@@ -9,6 +9,6 @@ Claude (in chat) writes code; you run it. There is no shared machine, so changes
    commit you last told me about. If you did, say so and I will rebase.
 4. **If a patch fails:** `git am --abort` puts everything back. Send me `git log --oneline -8` and `git status --short`.
 5. **Bad patch that did apply:** `git revert <commit>`.
-6. **If I have lost the repo** (a new chat), send a zip of the repo folder without `node_modules`, `dist` and `.reploy-dev`.
-7. Windows-only behaviour is verified by running `reploy.exe` on the PC and pasting output back.
+6. **If I have lost the repo** (a new chat), send a zip of the repo folder without `node_modules`, `dist` and `.circe-dev`.
+7. Windows-only behaviour is verified by running `circe.exe` on the PC and pasting output back.
    Everything else can be checked on Fedora with `bun test` and `bun run dev --fake`.

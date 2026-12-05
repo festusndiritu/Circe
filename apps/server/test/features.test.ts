@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeEngine, SecretBox, detectPlatform, parseSize } from "@reploy/core";
+import { FakeEngine, SecretBox, detectPlatform, parseSize } from "@circe/core";
 import { createApp } from "../src/app.ts";
 import { nextRun } from "../src/backups.ts";
 import { withRule } from "../src/cloudflare.ts";
@@ -18,7 +18,7 @@ async function boot(cf?: { ingress: any[]; records: any[] }) {
     { name: "db", image: "docker.io/library/postgres:18", healthcheck: true },
     { name: "web", build: true, dependsOn: ["db"] },
   ]);
-  const dataDir = mkdtempSync(join(tmpdir(), "reploy-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "circe-"));
   const ok = (result: unknown) => Response.json({ success: true, result });
   const ctx = buildCtx({
     cfg: { dataDir, host: "127.0.0.1", port: 0, dev: true },
@@ -153,7 +153,7 @@ test("parses podman sizes", () => {
 describe("creating projects and services", () => {
   async function fresh() {
     const engine = new FakeEngine();
-    const dataDir = mkdtempSync(join(tmpdir(), "reploy-new-"));
+    const dataDir = mkdtempSync(join(tmpdir(), "circe-new-"));
     let t = 0;
     const ctx = buildCtx({
       cfg: { dataDir, host: "127.0.0.1", port: 0, dev: true },
@@ -221,7 +221,7 @@ describe("creating projects and services", () => {
 
     const file = readFileSync(join(s.dataDir, "overrides", `${pid}.json`), "utf8");
     expect(file).not.toContain(shown.password);
-    expect(file).toContain("${REPLOY_");
+    expect(file).toContain("${CIRCE_");
     expect(JSON.parse(file).services.db.image).toBe("postgres:17");
     expect(Object.values(s.engine.lastTarget!.env!)).toContain(shown.password);
   });
@@ -298,7 +298,7 @@ describe("creating projects and services", () => {
 
   test("a service from Git is cloned on deploy and records the commit message", async () => {
     const s = await fresh();
-    const repo = mkdtempSync(join(tmpdir(), "reploy-repo-"));
+    const repo = mkdtempSync(join(tmpdir(), "circe-repo-"));
     const git = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a]);
     Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
     await Bun.write(join(repo, "app", "Dockerfile"), "FROM scratch\n");

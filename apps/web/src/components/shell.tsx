@@ -108,8 +108,8 @@ function AccountMenu({ user, rail }: { user: User; rail: boolean }) {
 function Sidebar({ route, user, rail }: { route: string; user: User; rail: boolean }) {
   return (
     <div className="flex h-full flex-col gap-3 p-3">
-      <a href="#/" className={cn("px-2 py-1", rail && "flex justify-center px-0 [&>span]:text-[0px] [&>span]:gap-0 [&>span>span]:text-sm")}>
-        <Logo />
+      <a href="#/" title={rail ? "Circe home" : undefined} className={cn("rounded-md px-2 py-1", rail && "flex justify-center px-0")}>
+        <Logo iconOnly={rail} className={cn(rail && "gap-0")} />
       </a>
       <nav className="flex-1 space-y-4 overflow-y-auto" aria-label="Main">
         {NAV.map(({ group, items }) => (
@@ -180,7 +180,7 @@ function CrumbMenu({ crumb }: { crumb: Crumb }) {
   );
 }
 
-/** Time on the machine that runs Reploy, which is what schedules and logs use. */
+/** Time on the machine that runs Circe, which is what schedules and logs use. */
 function ServerClock() {
   const [skew, setSkew] = useState<{ offset: number; tz: number } | null>(null);
   const [, tick] = useState(0);
@@ -196,7 +196,7 @@ function ServerClock() {
   const two = (n: number) => String(n).padStart(2, "0");
   const zone = `UTC${skew.tz < 0 ? "-" : "+"}${two(Math.floor(Math.abs(skew.tz) / 60))}:${two(Math.abs(skew.tz) % 60)}`;
   return (
-    <div className="ml-auto hidden shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs sm:flex" title="Time on the machine running Reploy">
+    <div className="ml-auto hidden shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs sm:flex" title="Time on the machine running Circe">
       <span>
         Server Time: <span className="tabular-nums">{`${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`}</span>
       </span>

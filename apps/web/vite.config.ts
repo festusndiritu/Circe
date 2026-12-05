@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
-// In dev, Vite serves the UI on :5173 and forwards /api to the Reploy server.
+// In dev, Vite serves the UI on :5173 and forwards /api to the Circe server.
 export default defineConfig({
   plugins: [react(), tailwind()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },

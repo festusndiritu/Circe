@@ -15,7 +15,7 @@ export class Auth {
     private readonly store: Store,
     private readonly now: () => number = () => Date.now(),
   ) {
-    this.dummyHash = Bun.password.hash("reploy-dummy-password");
+    this.dummyHash = Bun.password.hash("circe-dummy-password");
   }
 
   hasUsers(): boolean {

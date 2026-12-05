@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Apply a patch series sent from chat. Usage:
-#   scripts/apply-patches.sh ~/Downloads/reploy-patches-0002.zip
+#   scripts/apply-patches.sh ~/Downloads/circe-patches-0002.zip
 #   scripts/apply-patches.sh ~/Downloads/some-folder-of-patches
 # Patches are applied with `git am`, so each one becomes a normal commit you can review or `git revert`.
 set -euo pipefail

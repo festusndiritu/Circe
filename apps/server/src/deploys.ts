@@ -13,7 +13,7 @@ import {
   type DeployOptions,
   type Engine,
   type GitProvider,
-} from "@reploy/core";
+} from "@circe/core";
 import type { DeploymentRow, ProjectRow, Store } from "./store.ts";
 
 export type DeployEvent =

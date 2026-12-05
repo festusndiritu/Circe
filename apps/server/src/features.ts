@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findServiceContainers, newId, run } from "@reploy/core";
+import { findServiceContainers, newId, run } from "@circe/core";
 import { MIN_PASSWORD } from "./auth.ts";
 import type { Ctx } from "./context.ts";
 import { DB_PORT, ENV_KEY, parseDotenv, type Scope } from "./env.ts";
@@ -54,7 +54,7 @@ export function registerFeatures(app: Hono<any>, ctx: Ctx) {
     const b = await body(c);
     if (!(await passwordOk(c, b.current))) return fail(c, "current password is wrong");
     try {
-      await ctx.auth.changePassword(who(c), String(b.next ?? ""), getCookie(c, "reploy_session"));
+      await ctx.auth.changePassword(who(c), String(b.next ?? ""), getCookie(c, "circe_session"));
     } catch (e) {
       return fail(c, e);
     }
@@ -415,7 +415,7 @@ export function registerFeatures(app: Hono<any>, ctx: Ctx) {
   app.get("/api/services/:id/credentials", (c) => {
     const f = service(c.req.param("id"));
     const sp = f?.s.spec;
-    if (!f || !sp || sp.kind !== "database") return fail(c, "no credentials: this database was not created in Reploy", 404);
+    if (!f || !sp || sp.kind !== "database") return fail(c, "no credentials: this database was not created in Circe", 404);
     return c.json({ engine: sp.engine, user: sp.dbUser, database: sp.dbName, host: f.s.name, port: DB_PORT[sp.engine!], externalPort: sp.externalPort ?? null });
   });
   app.post("/api/services/:id/credentials/reveal", async (c) => {
@@ -438,11 +438,11 @@ export function registerFeatures(app: Hono<any>, ctx: Ctx) {
     if (db.query("SELECT 1 FROM ssh_keys WHERE name=?").get(name)) return fail(c, "a key with that name already exists", 409);
     let priv = String(b.privateKey ?? "").trim();
     let pub = "";
-    const dir = await mkdtemp(join(tmpdir(), "reploy-key-"));
+    const dir = await mkdtemp(join(tmpdir(), "circe-key-"));
     try {
       const file = join(dir, "k");
       if (!priv) {
-        const r = await run("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", `reploy:${name}`, "-f", file]);
+        const r = await run("ssh-keygen", ["-t", "ed25519", "-N", "", "-C", `circe:${name}`, "-f", file]);
         if (r.code !== 0) return fail(c, "could not generate a key: ssh-keygen is not installed. Paste an existing private key instead.");
         priv = (await readFile(file, "utf8")).trim();
         pub = (await readFile(`${file}.pub`, "utf8")).trim();
