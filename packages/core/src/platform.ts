@@ -18,6 +18,17 @@ export interface Platform {
   /** Start Circe automatically when the user signs in. Returns a human-readable result. */
   registerAutostart(exe: string, args: string[]): Promise<string>;
   unregisterAutostart(): Promise<string>;
+  /** Is the startup task registered? */
+  autostartRegistered(): Promise<boolean>;
+}
+
+/**
+ * The exe the startup task should launch. `circe install` may be run from circe-cli.exe (console); the task must
+ * start its sibling circe.exe (GUI, no console window) so nothing flashes at sign-in.
+ */
+export function guiExeFor(exe: string): string {
+  const m = /^(.*[\\/])?circe-cli(\.exe)?$/i.exec(exe);
+  return m ? `${m[1] ?? ""}circe${m[2] ?? ""}` : exe;
 }
 
 class WindowsPlatform implements Platform {
@@ -38,10 +49,14 @@ class WindowsPlatform implements Platform {
   }
   async registerAutostart(exe: string, args: string[]) {
     const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+    const gui = /[\\/]circe\.exe$/i.test(exe);
     const script = [
       `$me = "$env:USERDOMAIN\\$env:USERNAME"`,
-      // A console exe would flash a window at logon, so launch it through a hidden PowerShell.
-      `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${q(`-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "& '${exe.replace(/'/g, "''")}' ${args.join(" ")}"`)}`,
+      // The GUI exe has no console window, so it can be launched directly. A console exe would flash a window at
+      // logon, so that one is launched through a hidden PowerShell.
+      gui
+        ? `$a = New-ScheduledTaskAction -Execute ${q(exe)} -Argument ${q(args.join(" "))}`
+        : `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${q(`-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "& '${exe.replace(/'/g, "''")}' ${args.join(" ")}"`)}`,
       `$t = New-ScheduledTaskTrigger -AtLogOn -User $me`,
       `$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)`,
       `$p = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited`,
@@ -53,6 +68,10 @@ class WindowsPlatform implements Platform {
     const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { timeoutMs: 60_000 });
     if (r.code !== 0) throw new Error(`could not register the Circe startup task: ${r.stderr.trim() || r.stdout.trim()}`);
     return "Scheduled task 'Circe' will start Circe whenever you sign in.";
+  }
+  async autostartRegistered() {
+    const r = await run("schtasks", ["/query", "/tn", "Circe"], { timeoutMs: 15_000 });
+    return r.code === 0;
   }
   async unregisterAutostart() {
     let removed = false;
@@ -84,6 +103,9 @@ class UnixPlatform implements Platform {
   }
   async unregisterAutostart(): Promise<string> {
     return "Nothing to remove.";
+  }
+  async autostartRegistered() {
+    return false;
   }
 }
 

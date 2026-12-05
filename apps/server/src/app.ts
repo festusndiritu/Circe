@@ -17,6 +17,8 @@ import { registerFeatures } from "./features.ts";
 import { registerExtras } from "./extras-routes.ts";
 import { registerGithub } from "./github-routes.ts";
 import { REPO_NAME } from "./github.ts";
+import { registerLocal } from "./local.ts";
+import { registerSetup } from "./setup.ts";
 import { dbEngine, projectStatus, serviceKind, serviceStatus } from "./status.ts";
 import type { ProjectRow, ServiceRow, ServiceSpec } from "./store.ts";
 import { serveUi } from "./ui.ts";
@@ -176,6 +178,8 @@ export function createApp(ctx: Ctx) {
     deleteCookie(c, COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
+
+  registerLocal(app, ctx); // token-guarded, for the tray icon and second launches
 
   // Everything below needs a session
   app.use("/api/*", async (c, next) => {
@@ -652,6 +656,7 @@ export function createApp(ctx: Ctx) {
   registerFeatures(app, ctx);
   registerGithub(app, ctx);
   registerExtras(app, ctx);
+  registerSetup(app, ctx);
 
   app.get("/api/audit", (c) => c.json(ctx.store.listAudit(Math.min(Number(c.req.query("limit")) || 200, 1000))));
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import {
   LEGACY,
   PodmanEngine,
   preferExisting,
   detectPlatform,
   discoverComposeProjects,
+  guiExeFor,
   loadOrCreateBox,
   reconcile,
   runDoctor,
@@ -16,19 +17,26 @@ import { createApp } from "./app.ts";
 import { VERSION, buildCtx, type Config } from "./context.ts";
 import { DeployService } from "./deploys.ts";
 import { demoEngine } from "./demo.ts";
+import { callLocal, clearRunInfo, isRunning, newToken, readRunInfo, setLocalControl, writeRunInfo } from "./local.ts";
 import { initLogger, log } from "./logger.ts";
+import { setupFor } from "./setup.ts";
+import { startTray, type TrayHandle } from "./tray.ts";
+import { openAppWindow } from "./winapp.ts";
 
 const HELP = `Circe ${VERSION}: deploy and run your apps from a small control panel
 
-  circe [serve]     Start the control panel (default)
+  circe             Open Circe: control panel, tray icon and app window (Windows, circe.exe)
+  circe serve       Start only the control panel server, in this console
+  circe quit        Stop a running Circe (your apps keep running)
   circe doctor      Check this PC is ready to be a server
   circe discover    List compose projects Podman is already running
   circe spike       Read-only compatibility report for this PC (paste it to your developer)
-  circe install     Start Circe automatically when you sign in to Windows
+  circe install     Start Circe (tray, no window) automatically when you sign in to Windows
   circe uninstall   Remove the startup task
   circe version
 
-Options for serve:
+Options for serve and the app:
+  --background       Tray icon and server only, no window (used at sign-in)
   --port <n>         Port (default 7420)
   --host <addr>      Address to listen on (default 127.0.0.1, this PC only)
   --dev              Keep data in ./.circe-dev instead of the user data folder
@@ -52,7 +60,9 @@ function parse(argv: string[]) {
       } else flags.set(a.slice(2), true);
     } else rest.push(a);
   }
-  return { cmd: rest[0] ?? "serve", flags };
+  // Double-clicking the installed circe.exe means "open the app". A console `circe` (or `bun run`) means serve.
+  const installed = process.platform === "win32" && /^circe(-cli)?\.exe$/i.test(basename(process.execPath));
+  return { cmd: rest[0] ?? (installed && !/^circe-cli/i.test(basename(process.execPath)) ? "gui" : "serve"), flags };
 }
 
 const MARK: Record<string, string> = { pass: "[ ok ]", warn: "[warn]", fail: "[FAIL]", info: "[ -- ]" };
@@ -114,12 +124,14 @@ async function main() {
         process.exitCode = 1;
         return;
       }
-      console.log(await platform.registerAutostart(process.execPath, ["serve"]));
+      // The task starts the GUI exe (circe.exe) in the background: tray icon and server, no window, no console.
+      const gui = guiExeFor(process.execPath);
+      console.log(await platform.registerAutostart(gui, /circe\.exe$/i.test(gui) ? ["--background"] : ["serve"]));
       const checks = await runDoctor(new PodmanEngine(), platform);
       for (const c of checks.filter((x) => x.status === "warn" || x.status === "fail")) {
         console.log(`${MARK[c.status]} ${c.label}: ${c.detail}${c.fix ? `\n         -> ${c.fix}` : ""}`);
       }
-      console.log("\nStart it now with:  circe serve   then open http://127.0.0.1:7420");
+      console.log("\nStart it now by opening Circe from the Start menu (or run:  circe serve  and open http://127.0.0.1:7420)");
       return;
     }
 
@@ -128,7 +140,18 @@ async function main() {
       return;
 
     case "serve":
-      return serve(flags, platform);
+      await serve(flags, platform);
+      return;
+
+    case "gui":
+      return gui(flags, platform);
+
+    case "quit": {
+      const info = readRunInfo(configFrom(flags, platform).dataDir);
+      const ok = info ? await callLocal(info, "quit", {}) : null;
+      console.log(ok ? "Circe is stopping. Your apps keep running." : "Circe is not running.");
+      return;
+    }
 
     default:
       console.error(`Unknown command: ${cmd}\n\n${HELP}`);
@@ -136,15 +159,32 @@ async function main() {
   }
 }
 
-async function serve(flags: Map<string, string | true>, platform: ReturnType<typeof detectPlatform>) {
+type Flags = Map<string, string | true>;
+type Plat = ReturnType<typeof detectPlatform>;
+
+function configFrom(flags: Flags, platform: Plat): Config {
   const dev = flags.has("dev");
   const fake = flags.has("fake");
-  const cfg: Config = {
+  return {
     dataDir: resolve(env("DATA_DIR") ?? (dev || fake ? preferExisting(".", ".circe-dev", `.${LEGACY.slug}-dev`) : platform.dataDir())),
     host: typeof flags.get("host") === "string" ? (flags.get("host") as string) : "127.0.0.1",
     port: Number(flags.get("port") ?? env("PORT") ?? 7420),
     dev: dev || fake,
   };
+}
+
+interface Running {
+  cfg: Config;
+  ctx: ReturnType<typeof buildCtx>;
+  token: string;
+  /** Stop listening and exit. Containers are left alone. */
+  stop(): void;
+  onStop(fn: () => void): void;
+}
+
+async function serve(flags: Flags, platform: Plat): Promise<Running | null> {
+  const fake = flags.has("fake");
+  const cfg = configFrom(flags, platform);
   initLogger(cfg.dataDir);
   log(`Circe ${VERSION} starting (data: ${cfg.dataDir}${fake ? ", fake engine" : ""})`);
 
@@ -176,7 +216,7 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
   } catch (e) {
     log(`Could not listen on ${cfg.host}:${cfg.port}: ${(e as Error).message}. Is Circe already running?`);
     process.exitCode = 1;
-    return;
+    return null;
   }
   log(`Listening on http://${cfg.host}:${server.port}`);
   if (cfg.host !== "127.0.0.1" && cfg.host !== "localhost") log("WARNING: listening beyond this PC. Put it behind Cloudflare Access or a firewall.");
@@ -213,13 +253,58 @@ async function serve(flags: Map<string, string | true>, platform: ReturnType<typ
 
   if (!fake) setInterval(() => void ctx.previews.syncAll(log).catch((e) => log(`previews: ${(e as Error).message}`)), 2 * 60_000);
 
+  const token = newToken();
+  const stopHooks: (() => void)[] = [];
   const stop = () => {
     log("shutting down (your apps keep running)");
+    for (const fn of stopHooks) {
+      try {
+        fn();
+      } catch {}
+    }
+    clearRunInfo(cfg.dataDir);
     server.stop();
     process.exit(0);
   };
+  writeRunInfo(cfg.dataDir, { pid: process.pid, port: server.port ?? cfg.port, token });
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  return { cfg, ctx, token, stop, onStop: (fn) => void stopHooks.push(fn) };
+}
+
+/**
+ * circe.exe with no arguments: make sure a server is running, show the tray icon, open the app window.
+ * A second launch finds the first one and just brings its window forward.
+ */
+async function gui(flags: Flags, platform: Plat) {
+  const cfg = configFrom(flags, platform);
+  const background = flags.has("background");
+  const url = `http://127.0.0.1:${cfg.port}`;
+
+  if (await isRunning(cfg.port)) {
+    const info = readRunInfo(cfg.dataDir);
+    if (!background) await (info ? callLocal(info, "open", {}) : openAppWindow(url, cfg.dataDir));
+    return;
+  }
+
+  // No console window exists in the GUI exe: console output would go nowhere, and everything is logged to a file.
+  if (process.platform === "win32") for (const k of ["log", "info", "warn", "error"] as const) console[k] = () => {};
+
+  const running = await serve(flags, platform);
+  if (!running) return;
+  const exe = process.execPath;
+  setLocalControl({ token: running.token, open: async (hash) => void (await openAppWindow(url, cfg.dataDir, hash)), quit: running.stop });
+
+  try {
+    const tray: TrayHandle | null = await startTray({ dataDir: cfg.dataDir, port: running.cfg.port, token: running.token, exe, parentPid: process.pid });
+    if (tray) running.onStop(() => tray.stop());
+  } catch (e) {
+    log(`tray icon did not start: ${(e as Error).message}`);
+  }
+
+  // After a restart in the middle of the blank-PC setup, carry on where it stopped.
+  const resume = await setupFor(running.ctx).shouldResume().catch(() => false);
+  if (!background || resume) await openAppWindow(url, cfg.dataDir, resume ? "#/setup" : undefined);
 }
 
 main().catch((e) => {
