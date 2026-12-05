@@ -85,5 +85,9 @@ export function registerGithub(app: Hono<any>, ctx: Ctx) {
     return c.json({ ok: true });
   });
 
-  app.post("/api/autodeploy/check", async (c) => c.json(await ctx.autodeploy.check()));
+  app.post("/api/autodeploy/check", async (c) => {
+    const r = await ctx.autodeploy.check();
+    await ctx.previews.syncAll().catch(() => {});
+    return c.json(r);
+  });
 }

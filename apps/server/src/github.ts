@@ -149,6 +149,15 @@ export class GitHub {
     return needle ? this.repoCache.value.filter((r) => r.fullName.toLowerCase().includes(needle)) : this.repoCache.value;
   }
 
+  /** Open pull requests from branches of the same repository. Forks are left out: their code must not run with your secrets. */
+  async pulls(fullName: string): Promise<{ number: number; title: string; headRef: string; sha: string }[]> {
+    if (!REPO_NAME.test(fullName)) throw new Error("that is not a repository name like owner/app");
+    const { data } = await this.call<any[]>(`/repos/${fullName}/pulls?state=open&sort=updated&direction=desc&per_page=50`);
+    return data
+      .filter((p) => p.head?.repo?.full_name?.toLowerCase() === fullName.toLowerCase())
+      .map((p) => ({ number: p.number, title: String(p.title ?? ""), headRef: p.head.ref, sha: p.head.sha }));
+  }
+
   async branches(fullName: string): Promise<string[]> {
     if (!REPO_NAME.test(fullName)) throw new Error("that is not a repository name like owner/app");
     const { data } = await this.call<{ name: string }[]>(`/repos/${fullName}/branches?per_page=100`);

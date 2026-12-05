@@ -123,6 +123,10 @@ export interface ServiceSpec {
   sshKeyId?: string | null;
   github?: boolean;
   watchPaths?: string[];
+  /** Pull requests of this repository get their own temporary copy of the service. GitHub services only. */
+  preview?: { enabled: boolean; domain: string; limit: number };
+  /** Set on a temporary copy made for a pull request. */
+  previewOf?: { serviceId: string; pr: number; title: string; sha: string };
   submodules?: boolean;
   port?: number;
   engine?: DbEngine;

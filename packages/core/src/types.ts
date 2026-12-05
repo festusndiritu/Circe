@@ -118,6 +118,12 @@ export interface Engine {
   exec(container: string, cmd: string[]): Promise<string>;
   copyFrom(container: string, source: string, dest: string): Promise<void>;
   copyTo(container: string, source: string, dest: string): Promise<void>;
+  /** Names of the named volumes mounted in a container (bind mounts are not volumes). */
+  volumesOf(container: string): Promise<string[]>;
+  /** Write a volume's contents to a tar file. */
+  exportVolume(volume: string, file: string): Promise<void>;
+  /** Extract a tar file into an existing volume. Files in the tar replace files of the same name. */
+  importVolume(volume: string, file: string): Promise<void>;
   compose: ComposeApi;
 }
 

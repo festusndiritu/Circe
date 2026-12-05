@@ -213,6 +213,17 @@ export class PodmanEngine implements Engine {
     return (await this.must(["exec", container, ...cmd], "podman exec")).stdout;
   }
 
+  async volumesOf(container: string) {
+    const out = (await this.must(["inspect", "--format", "{{json .Mounts}}", container], "podman inspect")).stdout.trim();
+    const mounts = (JSON.parse(out || "[]") as { Type?: string; Name?: string }[]) ?? [];
+    return mounts.filter((m) => m.Type === "volume" && m.Name).map((m) => m.Name!);
+  }
+  async exportVolume(volume: string, file: string) {
+    await this.must(["volume", "export", volume, "--output", file], "podman volume export");
+  }
+  async importVolume(volume: string, file: string) {
+    await this.must(["volume", "import", volume, file], "podman volume import");
+  }
   async copyFrom(container: string, source: string, dest: string) {
     await this.must(["cp", `${container}:${source}`, dest], "podman cp");
   }

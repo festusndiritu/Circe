@@ -58,7 +58,7 @@ const toRun = (r: any): BackupRun => ({
   size: r.size, offsite: r.offsite, error: r.error, startedAt: r.started_at, finishedAt: r.finished_at,
 });
 
-async function rcloneCli(args: string[]) {
+export async function rcloneCli(args: string[]) {
   const r = await run("rclone", args, { timeoutMs: 60 * 60_000 });
   if (r.code !== 0) throw new Error(r.stderr.trim() || `rclone exited with code ${r.code}`);
 }

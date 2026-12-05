@@ -221,6 +221,11 @@ export class FakeEngine implements Engine {
   readonly execs: string[][] = [];
   lastTarget: ComposeTarget | null = null;
   failExec: string | null = null;
+  /** What exec prints. */
+  execOutput = "";
+  /** Named volumes by container, for volumesOf. */
+  volumeMap = new Map<string, string[]>();
+  imported: { volume: string; file: string }[] = [];
 
   async stats() {
     return [...this.containers.values()]
@@ -230,7 +235,18 @@ export class FakeEngine implements Engine {
   async exec(container: string, cmd: string[]) {
     this.execs.push([container, ...cmd]);
     if (this.failExec) throw new EngineError(this.failExec, 1);
-    return "";
+    return this.execOutput;
+  }
+  async volumesOf(container: string) {
+    return this.volumeMap.get(container) ?? [];
+  }
+  async exportVolume(volume: string, file: string) {
+    this.calls.push(`volume export ${volume}`);
+    await Bun.write(file, `fake tar of ${volume}\n`);
+  }
+  async importVolume(volume: string, file: string) {
+    this.calls.push(`volume import ${volume}`);
+    this.imported.push({ volume, file });
   }
   async copyFrom(_container: string, _source: string, dest: string) {
     await Bun.write(dest, "fake dump\n");

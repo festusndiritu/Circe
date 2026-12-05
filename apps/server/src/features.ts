@@ -27,7 +27,7 @@ export interface DomainRow {
 }
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const DOMAIN_SQL = `SELECT d.id, d.service_id AS serviceId, s.name AS serviceName, p.id AS projectId, p.name AS projectName,
+export const DOMAIN_SQL = `SELECT d.id, d.service_id AS serviceId, s.name AS serviceName, p.id AS projectId, p.name AS projectName,
   d.host, d.path, d.port, d.target, d.status, d.error, d.dns_record_id AS dnsRecordId, d.zone_id AS zoneId
   FROM domains d JOIN services s ON s.id = d.service_id JOIN projects p ON p.id = s.project_id`;
 

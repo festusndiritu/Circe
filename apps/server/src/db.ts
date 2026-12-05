@@ -171,6 +171,61 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  `
+  CREATE TABLE schedules (
+    id TEXT PRIMARY KEY,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    cron TEXT NOT NULL,
+    command TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_run INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE schedule_runs (
+    id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    output TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  CREATE TABLE volume_backups (
+    id TEXT PRIMARY KEY,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    volume TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    hour INTEGER NOT NULL DEFAULT 0,
+    weekday INTEGER NOT NULL DEFAULT 0,
+    keep INTEGER NOT NULL DEFAULT 7,
+    remote TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_run INTEGER
+  );
+  CREATE TABLE volume_backup_runs (
+    id TEXT PRIMARY KEY,
+    job_id TEXT REFERENCES volume_backups(id) ON DELETE SET NULL,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    volume TEXT NOT NULL,
+    status TEXT NOT NULL,
+    file TEXT,
+    size INTEGER,
+    offsite TEXT,
+    error TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  CREATE TABLE patches (
+    id TEXT PRIMARY KEY,
+    service_id TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    UNIQUE (service_id, path)
+  );
+  `,
 ];
 
 export function openDb(path: string): Database {

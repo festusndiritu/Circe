@@ -85,6 +85,8 @@ export class DeployService {
 
   /** The connected GitHub account's token, if any. Set by the context. */
   githubToken: () => Promise<string | null> = async () => null;
+  /** Applies the service's patches to a fresh checkout. Set by the context. */
+  patches: (serviceId: string, dir: string) => Promise<string[]> = async () => [];
 
   /** Private key file for a stored SSH key, and how to delete it again. Set by the context. */
   keyFile: (id: string) => Promise<{ file: string; done: () => Promise<void> } | null> = async () => null;
@@ -225,6 +227,7 @@ export class DeployService {
         if (spec.github && !token) throw new Error("GitHub is not connected any more. Connect it again under Git Providers.");
         const r = await git.sync(dir, { url: spec.repo, branch: spec.branch || "main", keyFile: key?.file, submodules: spec.submodules, signal, token });
         log(r.before === r.after ? `${s.name}: already at ${r.after.slice(0, 8)}` : `${s.name}: ${r.before ? r.before.slice(0, 8) + " -> " : ""}${r.after.slice(0, 8)}  ${r.title}`);
+        for (const line of await this.patches(s.id, dir)) log(`${s.name}: ${line}`);
         first ??= r;
       } finally {
         await key?.done();

@@ -4,6 +4,10 @@ import { LEGACY, preferExisting, runDoctor, type Check, type ContainerInfo, type
 import { Auth } from "./auth.ts";
 import { AutoDeploy } from "./autodeploy.ts";
 import { GitHub } from "./github.ts";
+import { Patches } from "./patches.ts";
+import { Previews } from "./previews.ts";
+import { Schedules } from "./schedules.ts";
+import { VolumeBackups } from "./volumebackups.ts";
 import { Backups } from "./backups.ts";
 import { Cloudflare, type Fetch } from "./cloudflare.ts";
 import { DeployService } from "./deploys.ts";
@@ -34,6 +38,10 @@ export interface Ctx {
   cloudflare: Cloudflare;
   github: GitHub;
   autodeploy: AutoDeploy;
+  schedules: Schedules;
+  volumeBackups: VolumeBackups;
+  patches: Patches;
+  previews: Previews;
   metrics: Metrics;
   containers(force?: boolean): Promise<ContainerInfo[]>;
   hostChecks(force?: boolean): Promise<Check[]>;
@@ -62,6 +70,13 @@ export function buildCtx(o: {
   const cloudflare = new Cloudflare(store, o.box, o.fetch);
   const github = new GitHub(store, o.box, o.fetch);
   deploys.githubToken = () => github.token();
+  const schedules = new Schedules(store, o.engine);
+  schedules.failStale();
+  const volumeBackups = new VolumeBackups(store, o.engine, o.cfg.dataDir, o.rclone);
+  volumeBackups.failStale();
+  const patches = new Patches(store);
+  deploys.patches = (id, dir) => patches.apply(id, dir);
+  const previews = new Previews(store, o.engine, deploys, github, cloudflare);
   const metrics = new Metrics(o.engine, o.cfg.dataDir);
   deploys.keyFile = async (id) => {
     const row = store.db.query("SELECT private_key AS k FROM ssh_keys WHERE id=?").get(id) as { k: string } | null;
@@ -92,6 +107,10 @@ export function buildCtx(o: {
     cloudflare,
     github,
     autodeploy,
+    schedules,
+    volumeBackups,
+    patches,
+    previews,
     metrics,
     async containers(force = false) {
       if (!force && cache && Date.now() - cache.at < 2_000) return cache.value;
