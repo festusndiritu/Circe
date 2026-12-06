@@ -13,6 +13,7 @@ import { err } from "./shared";
 
 interface Info {
   clientId: string;
+  hasSecret: boolean;
   connected: boolean;
   login: string;
   quietHours: string;
@@ -49,17 +50,33 @@ export function GitProviders() {
 
 function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
   const [clientId, setClientId] = useState(info.clientId);
+  const [secret, setSecret] = useState("");
   const [device, setDevice] = useState<Device | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const dead = useRef(false);
-  useDirtyFlag(clientId !== info.clientId || !!token);
+  useDirtyFlag(clientId !== info.clientId || !!secret || !!token);
   useEffect(() => () => void (dead.current = true), []);
+  // GitHub sends the browser back here; say what went wrong if it did.
+  useEffect(() => {
+    const e = new URLSearchParams(location.search).get("gh_error");
+    if (e) {
+      toast.error(e);
+      history.replaceState(null, "", location.pathname + location.hash);
+    }
+  }, []);
+  const web = !!secret.trim() || info.hasSecret;
+  const callback = `${location.origin}/api/github/callback`;
 
   async function start() {
     setBusy(true);
     try {
-      if (clientId !== info.clientId) await api("/api/github/client-id", { clientId });
+      if (clientId !== info.clientId || secret) await api("/api/github/client-id", { clientId, clientSecret: secret });
+      if (web) {
+        // Off to GitHub in this window; it comes straight back here, signed in.
+        location.href = "/api/github/authorize";
+        return;
+      }
       const d = await api<Device>("/api/github/device/start", {});
       setDevice(d);
       void poll(d.interval, Date.now() + d.expiresIn * 1000);
@@ -100,7 +117,7 @@ function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
       <Card className="gap-4 p-5">
         <div>
           <h2 className="font-semibold">Sign in with GitHub</h2>
-          <p className="text-sm text-muted-foreground">You approve once in your browser. Circe never sees your GitHub password.</p>
+          <p className="text-sm text-muted-foreground">GitHub opens in this window, you approve, and you land back here connected. Circe never sees your GitHub password.</p>
         </div>
         {device ? (
           <div className="grid gap-3 rounded-xl border bg-muted/40 p-4">
@@ -127,11 +144,20 @@ function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
               if (clientId.trim() && !busy) void start();
             }}
           >
-            <Field label="OAuth client ID" id="gh-client" hint="One-time setup: on GitHub open Settings, Developer settings, OAuth Apps, New OAuth App. Any name and homepage; tick Enable Device Flow; paste the Client ID here. No secret is needed.">
+            {info.clientId && info.hasSecret ? null : (
+              <p className="rounded-lg bg-muted px-3 py-2 text-sm">
+                One-time setup, about a minute. On GitHub open Settings, Developer settings, OAuth Apps, New OAuth App. Any name. Homepage: <code>{location.origin}</code>. Authorization callback URL:{" "}
+                <code>{callback}</code> <CopyButton value={callback} label="Copy" />. Then press Generate a new client secret and paste both values below.
+              </p>
+            )}
+            <Field label="Client ID" id="gh-client">
               <Input id="gh-client" autoComplete="off" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Ov23li..." />
             </Field>
+            <Field label="Client secret" id="gh-secret" hint={info.hasSecret ? "Saved. Leave empty to keep it." : "Stored encrypted. Leave empty to use a code you type on GitHub instead (tick Enable Device Flow on the OAuth App for that)."}>
+              <Input id="gh-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={info.hasSecret ? "(saved)" : ""} />
+            </Field>
             <Button type="submit" className="justify-self-start" disabled={busy || !clientId.trim()}>
-              Connect with GitHub
+              {web ? "Sign in with GitHub" : "Connect with a code"}
             </Button>
           </form>
         )}

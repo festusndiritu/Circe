@@ -4,6 +4,7 @@ import { inQuietHours } from "../src/autodeploy.ts";
 import { createApp } from "../src/app.ts";
 import { buildCtx } from "../src/context.ts";
 import { DeployService } from "../src/deploys.ts";
+import { GitHub } from "../src/github.ts";
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 
@@ -151,5 +152,31 @@ describe("automatic deploys", () => {
     const r = (await ctx.autodeploy.check())[0]!;
     expect(r.outcome).toBe(hour < 23 ? "quiet" : "deployed");
     await ctx.deploys.idle();
+  });
+});
+
+describe("GitHub browser sign-in", () => {
+  test("sends you to GitHub, takes the code back, and refuses a made-up or reused state", async () => {
+    const calls: { url: string; body?: any }[] = [];
+    const { ctx } = await boot(async (url, init) => {
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith("/login/oauth/access_token")) return json({ access_token: "gho_" + "a".repeat(36) });
+      if (url.endsWith("/user")) return json({ login: "festus" });
+      return json({}, 404);
+    });
+    expect(() => ctx.github.authorizeUrl("http://127.0.0.1:7420/api/github/callback")).toThrow(/secret/);
+    ctx.github.setClientId("Ov23liABCDEFGHIJKLMN");
+    await ctx.github.setClientSecret("s".repeat(40));
+    expect(ctx.github.settings().hasSecret).toBe(true);
+    const cb = GitHub.callback("http://127.0.0.1:7420");
+    const u = new URL(ctx.github.authorizeUrl(cb));
+    expect(u.origin + u.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(u.searchParams.get("redirect_uri")).toBe(cb);
+    const state = u.searchParams.get("state")!;
+    await expect(ctx.github.finishWeb("code1", "forged", cb)).rejects.toThrow(/old|not started/);
+    expect(await ctx.github.finishWeb("code1", state, cb)).toBe("festus");
+    expect(calls.find((c) => c.url.endsWith("access_token"))!.body).toMatchObject({ code: "code1", client_secret: "s".repeat(40), redirect_uri: cb });
+    expect(ctx.github.settings()).toMatchObject({ connected: true, login: "festus" });
+    await expect(ctx.github.finishWeb("code1", state, cb)).rejects.toThrow(); // single use
   });
 });

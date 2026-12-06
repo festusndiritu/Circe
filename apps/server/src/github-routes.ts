@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import type { Ctx } from "./context.ts";
-import { REPO_NAME } from "./github.ts";
+import { GitHub, REPO_NAME } from "./github.ts";
 
 /** GitHub connection, repository lookups and the automatic deploy check. All need a session. */
 export function registerGithub(app: Hono<any>, ctx: Ctx) {
@@ -14,11 +14,34 @@ export function registerGithub(app: Hono<any>, ctx: Ctx) {
     const b = await body(c);
     try {
       ctx.github.setClientId(String(b.clientId ?? ""));
+      await ctx.github.setClientSecret(String(b.clientSecret ?? ""));
     } catch (e) {
       return fail(c, e);
     }
     ctx.store.audit(who(c), "github.client-id");
     return c.json({ ok: true });
+  });
+
+  // Sign in through the browser: Circe sends you to GitHub, GitHub sends you back here.
+  const origin = (c: Context) => new URL(c.req.url).origin;
+  app.get("/api/github/authorize", (c) => {
+    try {
+      return c.redirect(ctx.github.authorizeUrl(GitHub.callback(origin(c))));
+    } catch (e) {
+      return c.redirect(`/?gh_error=${encodeURIComponent((e as Error).message)}#/github`);
+    }
+  });
+  app.get("/api/github/callback", async (c) => {
+    const back = (q = "") => c.redirect(`/${q}#/github`);
+    const denied = c.req.query("error_description") ?? c.req.query("error");
+    if (denied) return back(`?gh_error=${encodeURIComponent(denied)}`);
+    try {
+      const login = await ctx.github.finishWeb(c.req.query("code") ?? "", c.req.query("state") ?? "", GitHub.callback(origin(c)));
+      ctx.store.audit(who(c), "github.connect", `${login} (browser)`);
+      return back();
+    } catch (e) {
+      return back(`?gh_error=${encodeURIComponent((e as Error).message)}`);
+    }
   });
 
   app.post("/api/github/device/start", async (c) => {

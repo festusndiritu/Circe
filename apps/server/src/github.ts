@@ -23,6 +23,7 @@ export const REPO_NAME = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za
 /** GitHub sign-in (device flow, or a pasted token) and repository lookups. The token is sealed in the settings table. */
 export class GitHub {
   private device: { code: string; expiresAt: number; interval: number; lastPoll: number } | null = null;
+  private states = new Map<string, number>();
   private repoCache: { at: number; value: GhRepo[] } | null = null;
 
   constructor(
@@ -37,6 +38,7 @@ export class GitHub {
       clientId: this.store.getSetting("gh.clientId") ?? "",
       connected: !!this.store.getSetting("gh.token"),
       login: this.store.getSetting("gh.login") ?? "",
+      hasSecret: !!this.store.getSetting("gh.clientSecret"),
     };
   }
 
@@ -44,6 +46,46 @@ export class GitHub {
     const v = id.trim();
     if (v && !/^[A-Za-z0-9._-]{10,40}$/.test(v)) throw new Error("that does not look like a GitHub OAuth client ID (it is about 20 characters, like Ov23li...)");
     this.store.setSetting("gh.clientId", v);
+  }
+
+  async setClientSecret(secret: string) {
+    const v = secret.trim();
+    if (!v) return;
+    if (!/^[A-Za-z0-9_-]{20,80}$/.test(v)) throw new Error("that does not look like a GitHub client secret (about 40 characters)");
+    this.store.setSetting("gh.clientSecret", await this.box.seal(v));
+  }
+
+  /** The address GitHub sends the browser back to. It must be registered, exactly, on the OAuth App. */
+  static callback(origin: string) {
+    return `${origin}/api/github/callback`;
+  }
+
+  /** Where to send the browser to sign in. The state ties the way back to this request. */
+  authorizeUrl(redirectUri: string): string {
+    const clientId = this.store.getSetting("gh.clientId");
+    if (!clientId || !this.store.getSetting("gh.clientSecret")) throw new Error("Add the client ID and client secret first");
+    const now = this.now();
+    for (const [k, t] of this.states) if (t < now) this.states.delete(k);
+    const state = crypto.randomUUID().replace(/-/g, "");
+    this.states.set(state, now + 10 * 60_000);
+    return `${WEB}/login/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: SCOPE, state, allow_signup: "false" })}`;
+  }
+
+  /** GitHub sent the browser back with a code. Trade it for a token and keep it. */
+  async finishWeb(code: string, state: string, redirectUri: string): Promise<string> {
+    const exp = this.states.get(state);
+    this.states.delete(state);
+    if (!exp || exp < this.now()) throw new Error("that sign-in link is old or was not started here. Try again.");
+    const secret = this.store.getSetting("gh.clientSecret");
+    if (!secret) throw new Error("the client secret is missing");
+    const res = await this.fetcher(`${WEB}/login/oauth/access_token`, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json", "user-agent": "Circe" },
+      body: JSON.stringify({ client_id: this.store.getSetting("gh.clientId"), client_secret: await this.box.open(secret), code, redirect_uri: redirectUri }),
+    });
+    const j = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
+    if (!j.access_token) throw new Error(j.error_description ?? j.error ?? `GitHub answered ${res.status}`);
+    return this.save(j.access_token);
   }
 
   async token(): Promise<string | null> {

@@ -20,7 +20,7 @@ export interface RunResult {
 export function killTree(proc: { pid: number; kill(): void }) {
   if (process.platform === "win32" && proc.pid) {
     try {
-      Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+      Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore", windowsHide: true });
       return;
     } catch {
       // fall through to a plain kill
@@ -69,6 +69,8 @@ export async function run(cmd: string, args: string[], o: RunOpts = {}): Promise
       stdin: o.input !== undefined ? new Blob([o.input]) : "ignore",
       stdout: "pipe",
       stderr: "pipe",
+      // circe.exe has no console, so without this Windows opens a new window for every program it starts.
+      windowsHide: true,
     });
   } catch (e) {
     return { code: 127, stdout: "", stderr: `failed to start ${cmd}: ${(e as Error).message}` };
@@ -120,7 +122,7 @@ export async function* streamLines(
 
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn([cmd, ...args], { cwd: o.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    proc = Bun.spawn([cmd, ...args], { cwd: o.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
   } catch (e) {
     throw new Error(`failed to start ${cmd}: ${(e as Error).message}`);
   }

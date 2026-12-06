@@ -53,7 +53,8 @@ export async function openAppWindow(url: string, dataDir: string, hash?: string,
   const platform = deps.platform ?? process.platform;
   if (platform !== "win32") return "unsupported";
   const runCmd = deps.run ?? run;
-  const spawn = deps.spawn ?? ((cmd: string[]) => void Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: false }));
+  // The browser window must be allowed to show; the cmd.exe that hands a link to the default browser must not.
+  const spawn = deps.spawn ?? ((cmd: string[]) => void Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: cmd[0] === "cmd.exe" }));
 
   if (!hash) {
     const r = await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", FOCUS_SCRIPT], { timeoutMs: 15_000 }).catch(() => null);
