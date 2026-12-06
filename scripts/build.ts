@@ -2,7 +2,9 @@
  * Build the single-file executable.
  *
  *   bun run build            native build (dist/circe)
- *   bun run build:win        Windows build from any OS (dist/circe.exe)
+ *   bun run build:win        Windows build from any OS: dist/circe.exe (the app, no console window) and
+ *                            dist/circe-cli.exe (the same program with a console, for commands and logs)
+ *   ... --no-icon            Leave the Bun runtime unmodified (for narrowing down a load failure)
  *
  * Steps: build the web UI, embed it into a generated module, compile server + UI + Bun runtime
  * into one exe, then remove the generated module so `bun run dev` serves the live UI again.
@@ -10,7 +12,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import { brandWindowsBase } from "./windows-brand.ts";
+import { asGuiExe, assertLoadable, brandWindowsBase } from "./windows-brand.ts";
 
 const root = join(import.meta.dir, "..");
 const webDir = join(root, "apps", "web");
@@ -19,7 +21,8 @@ const generated = join(root, "apps", "server", "src", "ui", "bundle.generated.ts
 
 const target = process.argv.find((a) => a.startsWith("--target="))?.slice("--target=".length);
 const isWin = target?.includes("windows") ?? process.platform === "win32";
-const outfile = join(root, "dist", isWin ? "circe.exe" : "circe");
+const outfile = join(root, "dist", isWin ? "circe-cli.exe" : "circe");
+const guiOut = join(root, "dist", "circe.exe");
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -96,10 +99,24 @@ const scratch = mkdtempSync(join(tmpdir(), "circe-build-"));
 try {
   const cmd = ["bun", "build", "--compile", "--minify", join(root, "apps", "server", "src", "cli.ts"), "--outfile", outfile];
   if (target) cmd.push(`--target=${target}`);
-  if (isWin) cmd.push(...windowsBranding());
+  if (isWin && !process.argv.includes("--no-icon")) cmd.push(...windowsBranding());
   sh(cmd);
 } finally {
   rmSync(generated, { force: true });
   rmSync(scratch, { recursive: true, force: true });
+}
+if (isWin) {
+  try {
+    assertLoadable(readFileSync(outfile));
+  } catch (e) {
+    rmSync(outfile, { force: true });
+    console.error(`\nThe built exe would not load on Windows, so it was removed: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+if (isWin) {
+  writeFileSync(guiOut, asGuiExe(readFileSync(outfile)));
+  assertLoadable(readFileSync(guiOut));
+  console.log(`      ${relative(root, guiOut)} (no console window)`);
 }
 console.log(`\nDone: ${relative(root, outfile)} (${(statSync(outfile).size / 1024 / 1024).toFixed(0)} MB)`);
