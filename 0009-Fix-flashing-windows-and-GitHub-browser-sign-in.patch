@@ -1,0 +1,303 @@
+From 03a8646ce6704b77538e47999ae99fb76fc8868b Mon Sep 17 00:00:00 2001
+From: Festus <beckyneila4@gmail.com>
+Date: Sun, 6 Dec 2026 21:58:18 +0300
+Subject: [PATCH] Fix: no console windows flashing; GitHub sign-in through the
+ browser and back
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01D4egbvuBmkvDaEfuW4MbEx
+---
+ apps/server/src/github-routes.ts | 25 ++++++++++++++++++-
+ apps/server/src/github.ts        | 42 ++++++++++++++++++++++++++++++++
+ apps/server/src/winapp.ts        |  3 ++-
+ apps/server/test/github.test.ts  | 27 ++++++++++++++++++++
+ apps/web/src/pages/github.tsx    | 36 +++++++++++++++++++++++----
+ packages/core/src/proc.ts        |  6 +++--
+ 6 files changed, 130 insertions(+), 9 deletions(-)
+
+diff --git a/apps/server/src/github-routes.ts b/apps/server/src/github-routes.ts
+index 2c227ee..057cc0c 100644
+--- a/apps/server/src/github-routes.ts
++++ b/apps/server/src/github-routes.ts
+@@ -1,6 +1,6 @@
+ import type { Context, Hono } from "hono";
+ import type { Ctx } from "./context.ts";
+-import { REPO_NAME } from "./github.ts";
++import { GitHub, REPO_NAME } from "./github.ts";
+ 
+ /** GitHub connection, repository lookups and the automatic deploy check. All need a session. */
+ export function registerGithub(app: Hono<any>, ctx: Ctx) {
+@@ -14,6 +14,7 @@ export function registerGithub(app: Hono<any>, ctx: Ctx) {
+     const b = await body(c);
+     try {
+       ctx.github.setClientId(String(b.clientId ?? ""));
++      await ctx.github.setClientSecret(String(b.clientSecret ?? ""));
+     } catch (e) {
+       return fail(c, e);
+     }
+@@ -21,6 +22,28 @@ export function registerGithub(app: Hono<any>, ctx: Ctx) {
+     return c.json({ ok: true });
+   });
+ 
++  // Sign in through the browser: Circe sends you to GitHub, GitHub sends you back here.
++  const origin = (c: Context) => new URL(c.req.url).origin;
++  app.get("/api/github/authorize", (c) => {
++    try {
++      return c.redirect(ctx.github.authorizeUrl(GitHub.callback(origin(c))));
++    } catch (e) {
++      return c.redirect(`/?gh_error=${encodeURIComponent((e as Error).message)}#/github`);
++    }
++  });
++  app.get("/api/github/callback", async (c) => {
++    const back = (q = "") => c.redirect(`/${q}#/github`);
++    const denied = c.req.query("error_description") ?? c.req.query("error");
++    if (denied) return back(`?gh_error=${encodeURIComponent(denied)}`);
++    try {
++      const login = await ctx.github.finishWeb(c.req.query("code") ?? "", c.req.query("state") ?? "", GitHub.callback(origin(c)));
++      ctx.store.audit(who(c), "github.connect", `${login} (browser)`);
++      return back();
++    } catch (e) {
++      return back(`?gh_error=${encodeURIComponent((e as Error).message)}`);
++    }
++  });
++
+   app.post("/api/github/device/start", async (c) => {
+     try {
+       return c.json(await ctx.github.startDevice());
+diff --git a/apps/server/src/github.ts b/apps/server/src/github.ts
+index 0cbfab1..57a4a0a 100644
+--- a/apps/server/src/github.ts
++++ b/apps/server/src/github.ts
+@@ -23,6 +23,7 @@ export const REPO_NAME = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za
+ /** GitHub sign-in (device flow, or a pasted token) and repository lookups. The token is sealed in the settings table. */
+ export class GitHub {
+   private device: { code: string; expiresAt: number; interval: number; lastPoll: number } | null = null;
++  private states = new Map<string, number>();
+   private repoCache: { at: number; value: GhRepo[] } | null = null;
+ 
+   constructor(
+@@ -37,6 +38,7 @@ export class GitHub {
+       clientId: this.store.getSetting("gh.clientId") ?? "",
+       connected: !!this.store.getSetting("gh.token"),
+       login: this.store.getSetting("gh.login") ?? "",
++      hasSecret: !!this.store.getSetting("gh.clientSecret"),
+     };
+   }
+ 
+@@ -46,6 +48,46 @@ export class GitHub {
+     this.store.setSetting("gh.clientId", v);
+   }
+ 
++  async setClientSecret(secret: string) {
++    const v = secret.trim();
++    if (!v) return;
++    if (!/^[A-Za-z0-9_-]{20,80}$/.test(v)) throw new Error("that does not look like a GitHub client secret (about 40 characters)");
++    this.store.setSetting("gh.clientSecret", await this.box.seal(v));
++  }
++
++  /** The address GitHub sends the browser back to. It must be registered, exactly, on the OAuth App. */
++  static callback(origin: string) {
++    return `${origin}/api/github/callback`;
++  }
++
++  /** Where to send the browser to sign in. The state ties the way back to this request. */
++  authorizeUrl(redirectUri: string): string {
++    const clientId = this.store.getSetting("gh.clientId");
++    if (!clientId || !this.store.getSetting("gh.clientSecret")) throw new Error("Add the client ID and client secret first");
++    const now = this.now();
++    for (const [k, t] of this.states) if (t < now) this.states.delete(k);
++    const state = crypto.randomUUID().replace(/-/g, "");
++    this.states.set(state, now + 10 * 60_000);
++    return `${WEB}/login/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: SCOPE, state, allow_signup: "false" })}`;
++  }
++
++  /** GitHub sent the browser back with a code. Trade it for a token and keep it. */
++  async finishWeb(code: string, state: string, redirectUri: string): Promise<string> {
++    const exp = this.states.get(state);
++    this.states.delete(state);
++    if (!exp || exp < this.now()) throw new Error("that sign-in link is old or was not started here. Try again.");
++    const secret = this.store.getSetting("gh.clientSecret");
++    if (!secret) throw new Error("the client secret is missing");
++    const res = await this.fetcher(`${WEB}/login/oauth/access_token`, {
++      method: "POST",
++      headers: { accept: "application/json", "content-type": "application/json", "user-agent": "Circe" },
++      body: JSON.stringify({ client_id: this.store.getSetting("gh.clientId"), client_secret: await this.box.open(secret), code, redirect_uri: redirectUri }),
++    });
++    const j = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
++    if (!j.access_token) throw new Error(j.error_description ?? j.error ?? `GitHub answered ${res.status}`);
++    return this.save(j.access_token);
++  }
++
+   async token(): Promise<string | null> {
+     const sealed = this.store.getSetting("gh.token");
+     return sealed ? this.box.open(sealed) : null;
+diff --git a/apps/server/src/winapp.ts b/apps/server/src/winapp.ts
+index e26201a..39d2597 100644
+--- a/apps/server/src/winapp.ts
++++ b/apps/server/src/winapp.ts
+@@ -53,7 +53,8 @@ export async function openAppWindow(url: string, dataDir: string, hash?: string,
+   const platform = deps.platform ?? process.platform;
+   if (platform !== "win32") return "unsupported";
+   const runCmd = deps.run ?? run;
+-  const spawn = deps.spawn ?? ((cmd: string[]) => void Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: false }));
++  // The browser window must be allowed to show; the cmd.exe that hands a link to the default browser must not.
++  const spawn = deps.spawn ?? ((cmd: string[]) => void Bun.spawn(cmd, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: cmd[0] === "cmd.exe" }));
+ 
+   if (!hash) {
+     const r = await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", FOCUS_SCRIPT], { timeoutMs: 15_000 }).catch(() => null);
+diff --git a/apps/server/test/github.test.ts b/apps/server/test/github.test.ts
+index 2d290b7..28265f7 100644
+--- a/apps/server/test/github.test.ts
++++ b/apps/server/test/github.test.ts
+@@ -4,6 +4,7 @@ import { inQuietHours } from "../src/autodeploy.ts";
+ import { createApp } from "../src/app.ts";
+ import { buildCtx } from "../src/context.ts";
+ import { DeployService } from "../src/deploys.ts";
++import { GitHub } from "../src/github.ts";
+ 
+ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+ 
+@@ -153,3 +154,29 @@ describe("automatic deploys", () => {
+     await ctx.deploys.idle();
+   });
+ });
++
++describe("GitHub browser sign-in", () => {
++  test("sends you to GitHub, takes the code back, and refuses a made-up or reused state", async () => {
++    const calls: { url: string; body?: any }[] = [];
++    const { ctx } = await boot(async (url, init) => {
++      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
++      if (url.endsWith("/login/oauth/access_token")) return json({ access_token: "gho_" + "a".repeat(36) });
++      if (url.endsWith("/user")) return json({ login: "festus" });
++      return json({}, 404);
++    });
++    expect(() => ctx.github.authorizeUrl("http://127.0.0.1:7420/api/github/callback")).toThrow(/secret/);
++    ctx.github.setClientId("Ov23liABCDEFGHIJKLMN");
++    await ctx.github.setClientSecret("s".repeat(40));
++    expect(ctx.github.settings().hasSecret).toBe(true);
++    const cb = GitHub.callback("http://127.0.0.1:7420");
++    const u = new URL(ctx.github.authorizeUrl(cb));
++    expect(u.origin + u.pathname).toBe("https://github.com/login/oauth/authorize");
++    expect(u.searchParams.get("redirect_uri")).toBe(cb);
++    const state = u.searchParams.get("state")!;
++    await expect(ctx.github.finishWeb("code1", "forged", cb)).rejects.toThrow(/old|not started/);
++    expect(await ctx.github.finishWeb("code1", state, cb)).toBe("festus");
++    expect(calls.find((c) => c.url.endsWith("access_token"))!.body).toMatchObject({ code: "code1", client_secret: "s".repeat(40), redirect_uri: cb });
++    expect(ctx.github.settings()).toMatchObject({ connected: true, login: "festus" });
++    await expect(ctx.github.finishWeb("code1", state, cb)).rejects.toThrow(); // single use
++  });
++});
+diff --git a/apps/web/src/pages/github.tsx b/apps/web/src/pages/github.tsx
+index bd8871a..a9cc707 100644
+--- a/apps/web/src/pages/github.tsx
++++ b/apps/web/src/pages/github.tsx
+@@ -13,6 +13,7 @@ import { err } from "./shared";
+ 
+ interface Info {
+   clientId: string;
++  hasSecret: boolean;
+   connected: boolean;
+   login: string;
+   quietHours: string;
+@@ -49,17 +50,33 @@ export function GitProviders() {
+ 
+ function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
+   const [clientId, setClientId] = useState(info.clientId);
++  const [secret, setSecret] = useState("");
+   const [device, setDevice] = useState<Device | null>(null);
+   const [token, setToken] = useState("");
+   const [busy, setBusy] = useState(false);
+   const dead = useRef(false);
+-  useDirtyFlag(clientId !== info.clientId || !!token);
++  useDirtyFlag(clientId !== info.clientId || !!secret || !!token);
+   useEffect(() => () => void (dead.current = true), []);
++  // GitHub sends the browser back here; say what went wrong if it did.
++  useEffect(() => {
++    const e = new URLSearchParams(location.search).get("gh_error");
++    if (e) {
++      toast.error(e);
++      history.replaceState(null, "", location.pathname + location.hash);
++    }
++  }, []);
++  const web = !!secret.trim() || info.hasSecret;
++  const callback = `${location.origin}/api/github/callback`;
+ 
+   async function start() {
+     setBusy(true);
+     try {
+-      if (clientId !== info.clientId) await api("/api/github/client-id", { clientId });
++      if (clientId !== info.clientId || secret) await api("/api/github/client-id", { clientId, clientSecret: secret });
++      if (web) {
++        // Off to GitHub in this window; it comes straight back here, signed in.
++        location.href = "/api/github/authorize";
++        return;
++      }
+       const d = await api<Device>("/api/github/device/start", {});
+       setDevice(d);
+       void poll(d.interval, Date.now() + d.expiresIn * 1000);
+@@ -100,7 +117,7 @@ function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
+       <Card className="gap-4 p-5">
+         <div>
+           <h2 className="font-semibold">Sign in with GitHub</h2>
+-          <p className="text-sm text-muted-foreground">You approve once in your browser. Circe never sees your GitHub password.</p>
++          <p className="text-sm text-muted-foreground">GitHub opens in this window, you approve, and you land back here connected. Circe never sees your GitHub password.</p>
+         </div>
+         {device ? (
+           <div className="grid gap-3 rounded-xl border bg-muted/40 p-4">
+@@ -127,11 +144,20 @@ function Connect({ info, onChange }: { info: Info; onChange: () => void }) {
+               if (clientId.trim() && !busy) void start();
+             }}
+           >
+-            <Field label="OAuth client ID" id="gh-client" hint="One-time setup: on GitHub open Settings, Developer settings, OAuth Apps, New OAuth App. Any name and homepage; tick Enable Device Flow; paste the Client ID here. No secret is needed.">
++            {info.clientId && info.hasSecret ? null : (
++              <p className="rounded-lg bg-muted px-3 py-2 text-sm">
++                One-time setup, about a minute. On GitHub open Settings, Developer settings, OAuth Apps, New OAuth App. Any name. Homepage: <code>{location.origin}</code>. Authorization callback URL:{" "}
++                <code>{callback}</code> <CopyButton value={callback} label="Copy" />. Then press Generate a new client secret and paste both values below.
++              </p>
++            )}
++            <Field label="Client ID" id="gh-client">
+               <Input id="gh-client" autoComplete="off" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Ov23li..." />
+             </Field>
++            <Field label="Client secret" id="gh-secret" hint={info.hasSecret ? "Saved. Leave empty to keep it." : "Stored encrypted. Leave empty to use a code you type on GitHub instead (tick Enable Device Flow on the OAuth App for that)."}>
++              <Input id="gh-secret" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={info.hasSecret ? "(saved)" : ""} />
++            </Field>
+             <Button type="submit" className="justify-self-start" disabled={busy || !clientId.trim()}>
+-              Connect with GitHub
++              {web ? "Sign in with GitHub" : "Connect with a code"}
+             </Button>
+           </form>
+         )}
+diff --git a/packages/core/src/proc.ts b/packages/core/src/proc.ts
+index c2d4170..abcc880 100644
+--- a/packages/core/src/proc.ts
++++ b/packages/core/src/proc.ts
+@@ -20,7 +20,7 @@ export interface RunResult {
+ export function killTree(proc: { pid: number; kill(): void }) {
+   if (process.platform === "win32" && proc.pid) {
+     try {
+-      Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
++      Bun.spawn(["taskkill", "/PID", String(proc.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore", windowsHide: true });
+       return;
+     } catch {
+       // fall through to a plain kill
+@@ -69,6 +69,8 @@ export async function run(cmd: string, args: string[], o: RunOpts = {}): Promise
+       stdin: o.input !== undefined ? new Blob([o.input]) : "ignore",
+       stdout: "pipe",
+       stderr: "pipe",
++      // circe.exe has no console, so without this Windows opens a new window for every program it starts.
++      windowsHide: true,
+     });
+   } catch (e) {
+     return { code: 127, stdout: "", stderr: `failed to start ${cmd}: ${(e as Error).message}` };
+@@ -120,7 +122,7 @@ export async function* streamLines(
+ 
+   let proc: ReturnType<typeof Bun.spawn>;
+   try {
+-    proc = Bun.spawn([cmd, ...args], { cwd: o.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
++    proc = Bun.spawn([cmd, ...args], { cwd: o.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+   } catch (e) {
+     throw new Error(`failed to start ${cmd}: ${(e as Error).message}`);
+   }
+-- 
+2.43.0
+
